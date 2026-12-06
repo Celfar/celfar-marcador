@@ -1,0 +1,191 @@
+/* Estilos del marcador que se inyectan en la copia del sitio. Todo con prefijo mk- para no chocar.
+   Letra del sistema, tres colores: tinta, papel y amarillo marcador; rosa para la seleccion. */
+#mk-barra, #mk-panel, #mk-caja, #mk-guia {
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #15161a;
+  box-sizing: border-box;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#mk-barra *, #mk-panel * { box-sizing: border-box; font: inherit; }
+
+/* Que la barra no tape el final de la pagina. */
+body { padding-bottom: 60px !important; }
+
+/* Barra fija abajo: no tapa la cabecera del sitio. */
+#mk-barra {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 2147483000;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  background: #15161a;
+  color: #f4f1ea;
+  border-top: 3px solid #ffd23f;
+}
+#mk-barra .mk-estado { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 600; }
+#mk-barra .mk-punto {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #ffd23f;
+  box-shadow: 0 0 0 3px rgba(255, 210, 63, .25);
+}
+#mk-barra .mk-sitio { color: #b9bcc4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mk-barra .mk-modos { display: flex; gap: 4px; flex: none; }
+#mk-barra .mk-espacio { flex: 1; }
+#mk-barra .mk-cuenta { font-variant-numeric: tabular-nums; color: #ffd23f; font-weight: 600; white-space: nowrap; }
+
+.mk-boton {
+  appearance: none;
+  border: 1.5px solid #b9bcc4;
+  background: transparent;
+  color: #f4f1ea;
+  padding: 6px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.mk-boton:hover:not(:disabled) { border-color: #ffd23f; color: #ffd23f; }
+.mk-boton:focus-visible { outline: 3px solid #ffd23f; outline-offset: 2px; }
+.mk-boton:disabled { opacity: .4; cursor: default; }
+.mk-boton.mk-principal:not(:disabled) { background: #ffd23f; color: #15161a; border-color: #ffd23f; font-weight: 700; }
+.mk-boton.mk-principal:hover:not(:disabled) { background: #ffdf70; }
+.mk-boton.mk-activo { background: #f4f1ea; color: #15161a; border-color: #f4f1ea; }
+
+/* Panel a la derecha. */
+#mk-panel {
+  position: fixed;
+  top: 16px; right: 16px;
+  width: 280px;
+  max-height: calc(100vh - 80px);
+  overflow: auto;
+  z-index: 2147483000;
+  background: #fff;
+  color: #15161a;
+  border: 2px solid #15161a;
+  box-shadow: 6px 6px 0 #ffd23f;
+  padding: 12px 14px 14px;
+}
+#mk-panel .mk-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#mk-panel .mk-tipo { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6f78; font-weight: 600; }
+#mk-panel .mk-nombre { margin: 6px 0 10px; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+#mk-panel .mk-boton { color: #15161a; border-color: #15161a; }
+#mk-panel .mk-boton:hover:not(:disabled) { background: #15161a; color: #ffd23f; border-color: #15161a; }
+#mk-panel .mk-boton.mk-chico { padding: 3px 8px; font-size: 12px; border-color: #b9bcc4; color: #6b6f78; }
+#mk-panel .mk-controles { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+#mk-panel .mk-ayuda, #mk-panel .mk-vacio { color: #6b6f78; font-size: 12px; margin: 0 0 8px; }
+#mk-panel .mk-estilos { border-top: 1px solid #e3e0d8; padding-top: 8px; margin: 4px 0 8px; }
+#mk-panel .mk-fila { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#mk-panel .mk-campo { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: #6b6f78; font-weight: 600; letter-spacing: .02em; }
+#mk-panel .mk-campo input, #mk-panel .mk-campo textarea {
+  width: 100%;
+  border: 1.5px solid #15161a;
+  background: #fff;
+  color: #15161a;
+  padding: 4px 6px;
+  font-size: 13px;
+  font-weight: 400;
+  border-radius: 3px;
+}
+#mk-panel .mk-campo input[type="color"] { padding: 0; height: 30px; cursor: pointer; }
+#mk-panel .mk-campo input[type="number"] { height: 30px; }
+#mk-panel .mk-campo-nota { margin-top: 8px; }
+#mk-panel .mk-campo textarea { resize: vertical; min-height: 44px; line-height: 1.35; }
+#mk-panel .mk-campo input:focus-visible, #mk-panel .mk-campo textarea:focus-visible { outline: 3px solid #ffd23f; outline-offset: 1px; }
+#mk-panel .mk-lista { border-top: 1px solid #e3e0d8; margin-top: 10px; padding-top: 8px; }
+#mk-panel .mk-lista h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6f78; }
+#mk-panel .mk-lista ol { margin: 0; padding-left: 20px; }
+#mk-panel .mk-lista li { margin: 0 0 4px; font-size: 12px; line-height: 1.35; }
+#mk-panel [hidden] { display: none !important; }
+#mk-panel .mk-paleta { border-top: 1px solid #e3e0d8; padding-top: 8px; margin: 4px 0 8px; }
+#mk-panel .mk-paleta h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6f78; }
+#mk-panel .mk-donde, #mk-panel .mk-piezas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+#mk-panel .mk-boton.mk-activo { background: #15161a; color: #ffd23f; border-color: #15161a; }
+
+/* Una pieza agregada se nota: borde punteado del marcador, no imita al sitio (D20). Sin !important
+   para que la seleccion (rosa y continua) la tape. */
+.mk-nuevo { outline: 2px dotted #ff3d7f; outline-offset: 2px; }
+div.mk-nuevo { min-height: 56px; padding: 12px; }
+table.mk-nuevo { border-collapse: collapse; }
+table.mk-nuevo th, table.mk-nuevo td { border: 1px solid #b9bcc4; padding: 6px 10px; text-align: left; }
+div.mk-nuevo > span { display: block; margin-bottom: 4px; }
+body.mk-modo-original .mk-nuevo { outline: none; }
+
+/* Resaltados sobre los elementos de la pagina. */
+.mk-hover { outline: 2px dashed #ff3d7f !important; outline-offset: 2px !important; cursor: pointer !important; }
+.mk-sel { outline: 2px solid #ff3d7f !important; outline-offset: 2px !important; }
+.mk-editando { outline: 2px solid #15161a !important; outline-offset: 2px !important; background: rgba(255, 210, 63, .25) !important; cursor: text !important; }
+body.mk-modo-original .mk-hover { outline: none !important; cursor: default !important; }
+
+/* Caja que sigue al elemento seleccionado (para los tiradores de tamano). */
+#mk-caja {
+  position: fixed;
+  z-index: 2147482999;
+  pointer-events: none;
+  border: 0;
+}
+#mk-caja .mk-etiqueta.mk-etiqueta-abajo { top: auto; bottom: -22px; border-radius: 0 0 3px 3px; }
+#mk-caja .mk-tirador {
+  position: absolute;
+  pointer-events: auto;
+  background: #fff;
+  border: 2px solid #ff3d7f;
+  width: 16px; height: 16px;
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+}
+#mk-caja .mk-tirador-e { right: -9px; top: 50%; margin-top: -8px; cursor: ew-resize; }
+#mk-caja .mk-tirador-s { bottom: -9px; left: 50%; margin-left: -8px; cursor: ns-resize; }
+#mk-caja .mk-tirador-se { right: -9px; bottom: -9px; cursor: nwse-resize; }
+body.mk-tamano-e, body.mk-tamano-e * { cursor: ew-resize !important; }
+body.mk-tamano-s, body.mk-tamano-s * { cursor: ns-resize !important; }
+body.mk-tamano-se, body.mk-tamano-se * { cursor: nwse-resize !important; }
+
+/* Arrastre: el elemento que se mueve y la guia de donde cae. */
+.mk-sel { cursor: grab !important; }
+.mk-arrastrando { opacity: .45 !important; pointer-events: none !important; }
+body.mk-arrastrando-cuerpo, body.mk-arrastrando-cuerpo * { cursor: grabbing !important; user-select: none !important; }
+#mk-guia {
+  position: fixed;
+  z-index: 2147482998;
+  pointer-events: none;
+}
+#mk-guia.mk-guia-h, #mk-guia.mk-guia-v { background: #ff3d7f; border-radius: 2px; box-shadow: 0 0 0 1px #fff; }
+#mk-guia.mk-guia-zona { outline: 3px dashed #ff3d7f; outline-offset: -3px; background: rgba(255, 61, 127, .06); }
+#mk-caja .mk-etiqueta {
+  position: absolute;
+  left: -2px; top: -22px;
+  background: #ff3d7f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 3px 3px 0 0;
+  white-space: nowrap;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Dibujos encima de la pagina: una capa de SVG que ocupa la ventana y no recibe clics. */
+#mk-dibujo {
+  position: fixed;
+  left: 0; top: 0;
+  width: 100vw; height: 100vh;
+  pointer-events: none;
+  z-index: 2147482990;
+  overflow: visible;
+}
+body.mk-modo-original #mk-dibujo { display: none; }
+#mk-panel .mk-dibujar { border-top: 1px solid #e3e0d8; padding-top: 8px; margin: 4px 0 8px; }
+#mk-panel .mk-dibujar h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6f78; }
+#mk-panel .mk-herramientas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+#mk-panel .mk-pendiente { margin-top: 6px; }
+#mk-panel .mk-pendiente .mk-controles { margin: 6px 0 0; }
+body.mk-dibujando, body.mk-dibujando * { cursor: crosshair !important; user-select: none !important; }
+body.mk-dibujando #mk-barra, body.mk-dibujando #mk-barra *, body.mk-dibujando #mk-panel, body.mk-dibujando #mk-panel * { cursor: default !important; }
+body.mk-dibujando #mk-barra button, body.mk-dibujando #mk-panel button { cursor: pointer !important; }
+body.mk-dibujando #mk-panel input { cursor: text !important; user-select: text !important; }

@@ -1,0 +1,16 @@
+{
+  "name": "celfar-marcador",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Marcar cambios de pantalla arrastrando, para que Claude los implemente",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "escritorio": "node src/escritorio.js",
+    "empaquetar": "node scripts/empaquetar.mjs",
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

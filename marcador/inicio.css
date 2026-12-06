@@ -1,0 +1,70 @@
+/* Pagina de inicio y avisos del puente. Letra del sistema: cero dependencias. */
+:root {
+  --tinta: #15161a;
+  --papel: #f4f1ea;
+  --marcador: #ffd23f;
+  --rosa: #ff3d7f;
+  --gris: #6b6f78;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--papel);
+  color: var(--tinta);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.tarjeta {
+  width: min(560px, 100%);
+  background: #fff;
+  border: 2px solid var(--tinta);
+  box-shadow: 8px 8px 0 var(--marcador);
+  padding: 28px 28px 22px;
+}
+.marca {
+  margin: 0 0 18px;
+  font-size: 13px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--gris);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hex {
+  width: 14px; height: 16px;
+  background: var(--tinta);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  display: inline-block;
+}
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 10px; letter-spacing: -.01em; }
+p { margin: 0 0 14px; }
+label { display: block; font-weight: 600; font-size: 14px; margin: 18px 0 6px; }
+input[type="text"] {
+  width: 100%;
+  font: inherit;
+  padding: 12px 14px;
+  border: 2px solid var(--tinta);
+  background: #fff;
+  color: var(--tinta);
+}
+input[type="text"]:focus { outline: 3px solid var(--marcador); outline-offset: 1px; }
+.opcion { font-weight: 400; display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; }
+.opcion input { margin-top: 4px; }
+button {
+  margin-top: 18px;
+  font: inherit;
+  font-weight: 700;
+  padding: 12px 18px;
+  background: var(--tinta);
+  color: var(--marcador);
+  border: 2px solid var(--tinta);
+  cursor: pointer;
+}
+button:hover { background: var(--rosa); color: #fff; border-color: var(--rosa); }
+button:focus-visible { outline: 3px solid var(--marcador); outline-offset: 2px; }
+.pie { margin: 22px 0 0; font-size: 13px; color: var(--gris); }
+.aviso h1 { color: var(--rosa); }
+a { color: var(--tinta); }
