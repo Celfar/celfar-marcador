@@ -73,7 +73,7 @@ export function reescribirUrl(valor, ctx) {
 const URL_CSS = /url\(\s*(['"]?)([^'")]+)\1\s*\)/gi
 const IMPORT_CSS = /@import\s+(['"])([^'"]+)\1/gi
 
-/** Reescribe las direcciones de un CSS (url(...) y @import "..."). */
+/** Reescribe las direcciones de un CSS: las de url(...) y las de los import. */
 export function reescribirCss(css, ctx) {
   return css
     .replace(URL_CSS, (m, q, u) => `url(${q}${reescribirUrl(u, ctx)}${q})`)
@@ -81,6 +81,9 @@ export function reescribirCss(css, ctx) {
 }
 
 const META_CSP = /<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi
+// Las marcas con las que el puente le habla al marcador: si la pagina trae las suyas, se sacan.
+const META_MARCADOR = /<meta\b[^>]*\bname\s*=\s*["']?marcador-[^>]*>/gi
+const DOCTYPE = /^\s*<!doctype[^>]*>/i
 const SCRIPTS = /<script\b[^>]*>[\s\S]*?<\/script\s*>|<script\b[^>]*\/>/gi
 const HANDLERS = /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi
 const NOSCRIPT = /<\/?noscript\b[^>]*>/gi
@@ -114,7 +117,7 @@ function escaparHtml(texto) {
  * ctx: { esquema, host, prefijoSitio, prefijoMarcador, sitioOriginal, conScripts, conIngreso }
  */
 export function reescribirHtml(html, ctx) {
-  let salida = html.replace(META_CSP, '')
+  let salida = html.replace(META_CSP, '').replace(META_MARCADOR, '')
   if (!ctx.conScripts) {
     salida = salida.replace(SCRIPTS, '').replace(HANDLERS, '').replace(NOSCRIPT, '')
   }
@@ -137,16 +140,25 @@ export function reescribirHtml(html, ctx) {
     `<meta name="marcador-ingreso" content="${ctx.conIngreso ? '1' : '0'}">`
   const cuerpo = `<script type="module" src="${pm}/marcador.js"></script>`
 
-  salida = /<\/head\s*>/i.test(salida)
-    ? salida.replace(/<\/head\s*>/i, cabeza + '</head>')
-    : cabeza + salida
-  salida = /<\/body\s*>/i.test(salida)
-    ? salida.replace(/<\/body\s*>/i, cuerpo + '</body>')
-    : salida + cuerpo
-  return salida
+  // Las marcas van primero que todo (despues del doctype) y el marcador al final de todo: asi nada de
+  // lo que traiga la pagina (un comentario abierto, unas marcas propias) las puede tapar ni adelantarse.
+  const doctype = DOCTYPE.exec(salida)
+  salida = doctype ? doctype[0] + cabeza + salida.slice(doctype[0].length) : cabeza + salida
+  return salida + cuerpo
 }
 
+// De un sitio de afuera pasan solo estas: lo demas (pedir usuario y clave para el puente, recargar a
+// otro lado, permisos entre origenes) no hace falta para mirar una pagina.
+const CABECERAS_DE_AFUERA = new Set(['content-type', 'content-language', 'content-disposition', 'x-content-type-options'])
+
+// A un sitio de la PC (modo con ingreso) se le cree mas: pasa todo menos lo que bloquea o confunde.
 const CABECERAS_FUERA = new Set([
+  'service-worker-allowed',
+  'clear-site-data',
+  'www-authenticate',
+  'refresh',
+  'access-control-allow-origin',
+  'access-control-allow-credentials',
   'content-security-policy',
   'content-security-policy-report-only',
   'x-frame-options',
@@ -171,15 +183,26 @@ const CABECERAS_FUERA = new Set([
   'keep-alive',
 ])
 
-/** Cabeceras que se le pasan al navegador: las del sitio menos las que bloquean o confunden. */
-export function cabecerasLimpias(entradas) {
+/**
+ * Cabeceras que se le pasan al navegador. De un sitio de afuera, solo una lista corta. De un sitio de la
+ * PC (local: true), las suyas menos las que bloquean o confunden.
+ */
+export function cabecerasLimpias(entradas, { local = false } = {}) {
   const salida = { 'cache-control': 'no-store' }
   for (const [nombre, valor] of entradas) {
     const n = nombre.toLowerCase()
-    if (CABECERAS_FUERA.has(n)) continue
+    if (local ? CABECERAS_FUERA.has(n) : !CABECERAS_DE_AFUERA.has(n)) continue
     salida[n] = valor
   }
   return salida
+}
+
+/**
+ * La politica que apaga de verdad los scripts del sitio: solo corre lo que sale de la carpeta del
+ * marcador. Frena scripts en linea, handlers, direcciones javascript: y un base que cambie las rutas.
+ */
+export function politicaSinScripts(hostDelPuente, prefijoMarcador = '/_marcador') {
+  return `script-src http://${hostDelPuente}${prefijoMarcador}/; object-src 'none'; base-uri 'none'`
 }
 
 export function esHtml(tipo) {
@@ -211,6 +234,28 @@ const SITIO_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$/i
 /** true solo si el host es la propia PC (localhost, 127.0.0.1 o [::1], con o sin puerto). */
 export function esSitioLocal(host) {
   return typeof host === 'string' && SITIO_LOCAL.test(host)
+}
+
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+
+/** true si la direccion IP es de la propia PC o de una red privada (no es un sitio publico). */
+export function esDireccionPrivada(ip) {
+  const texto = String(ip || '').toLowerCase().replace(/^\[|\]$/g, '')
+  const m = IPV4.exec(texto.startsWith('::ffff:') ? texto.slice(7) : texto)
+  if (m) {
+    const [a, b] = [Number(m[1]), Number(m[2])]
+    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)
+  }
+  if (!texto.includes(':')) return false
+  return texto === '::' || texto === '::1' || texto.startsWith('fc') || texto.startsWith('fd') || /^fe[89ab]/.test(texto)
+}
+
+/** true si el host (con o sin puerto) es la propia PC, un nombre .localhost o una IP privada escrita a mano. */
+export function esHostPrivado(host) {
+  const texto = String(host || '').toLowerCase()
+  const nombre = texto.startsWith('[') ? texto.slice(1, texto.indexOf(']')) : texto.replace(/:\d{1,5}$/, '')
+  if (!nombre) return true
+  return nombre === 'localhost' || nombre.endsWith('.localhost') || esDireccionPrivada(nombre)
 }
 
 function cookieSinLasPropias(crudo, propias) {

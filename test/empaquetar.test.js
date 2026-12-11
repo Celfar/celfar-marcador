@@ -24,6 +24,11 @@ function comodin(nombre = 'comodin') {
       propios.set(clave, valor)
       return true
     },
+    deleteProperty(_, clave) {
+      // borrado queda como no definido (y no como otro comodin, que siempre es verdadero)
+      propios.set(clave, undefined)
+      return true
+    },
     apply() {
       return comodin(`${nombre}()`)
     },
@@ -118,4 +123,12 @@ test('inyectado dos veces no se monta dos veces', () => {
   vm.runInContext(texto, contexto)
   assert.equal(ventana.__marcador, primero)
   assert.equal(hojas.length, 1)
+})
+
+test('si falla a mitad de camino no deja el marcador a medias: se puede volver a inyectar', () => {
+  const { contexto, ventana } = entornoDe({ sitio: 'file:///programa', pagina: 'p', scripts: true, ingreso: true })
+  // una pagina que todavia no tiene cuerpo: montar la barra lanza
+  contexto.document.body = null
+  assert.throws(() => vm.runInContext(empaquetar(raiz), contexto))
+  assert.equal(ventana.__marcador, undefined)
 })

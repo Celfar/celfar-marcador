@@ -19,6 +19,7 @@ function celdas(etiqueta, textos) {
 }
 
 // id, como se llama en castellano y como arma su arbol (una funcion para dar siempre una copia nueva).
+/** Cada pieza: su id, como se llama en el panel y la funcion que arma su arbol. @type {[string, string, () => any][]} */
 const DEFINICIONES = [
   ['titulo', 'titulo', () => nodo('h2', 'Titulo nuevo')],
   ['texto', 'texto', () => nodo('p', 'Texto nuevo')],

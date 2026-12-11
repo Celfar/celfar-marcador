@@ -13,3 +13,12 @@ export function cita(texto) {
 export function limpiarNota(texto) {
   return String(texto ?? '').replace(/\s+/g, ' ').trim()
 }
+
+/**
+ * Un texto que viene de la pagina, en una sola linea y con tope: asi no puede meter renglones propios
+ * en lo que despues se lee como el registro.
+ */
+export function unaLinea(texto, tope = 300) {
+  const t = String(texto ?? '').replace(/\s+/g, ' ').trim()
+  return t.length > tope ? t.slice(0, tope).trimEnd() + '...' : t
+}

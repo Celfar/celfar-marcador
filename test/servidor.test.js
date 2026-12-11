@@ -1,5 +1,6 @@
 // El servidor del puente con un sitio de mentira: nada de esto sale a la red.
-// Cubre el modo con ingreso (solo para sitios que corren en la PC) y que afuera no cambie nada.
+// Cubre el modo con ingreso (solo para sitios que corren en la PC), que afuera sea solo para mirar y
+// las reglas de la auditoria: solo el sitio abierto, dos origenes, scripts apagados de verdad.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -11,30 +12,42 @@ import { crearServidor } from '../src/net/servidor.js'
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ZE = 'http://localhost:8788'
-const recordado = (sitio) => `marcador_sitio=${encodeURIComponent(sitio)}`
 
-/** Levanta el puente en un puerto libre con un sitio de mentira detras. */
-async function armar(t, { responder, extra = {} } = {}) {
+/**
+ * Levanta el puente en un puerto libre con un sitio de mentira detras.
+ * @param {any} t
+ * @param {any} [opciones]
+ */
+async function armar(t, { responder, extra = {}, resolver = async () => ['93.184.216.34'] } = {}) {
   const llamadas = []
   const fetchFn = async (url, init) => {
     llamadas.push({ url, init })
     return responder ? responder(url, init) : new Response('ok', { headers: { 'content-type': 'text/plain' } })
   }
-  const config = { ...CONFIG, ...extra, hostsPermitidos: [] }
-  const servidor = crearServidor({ config, raiz, fetchFn })
-  await new Promise((listo) => servidor.listen(0, '127.0.0.1', listo))
-  const puerto = servidor.address().port
-  config.hostsPermitidos.push(`127.0.0.1:${puerto}`)
-  t.after(() => new Promise((listo) => servidor.close(listo)))
-  return { puerto, llamadas, propio: `http://127.0.0.1:${puerto}` }
+  const config = { ...CONFIG, ...extra }
+  const servidor = crearServidor({ config, raiz, fetchFn: /** @type {any} */ (fetchFn), resolver })
+  await new Promise((listo) => { servidor.listen(0, '127.0.0.1', () => listo(undefined)) })
+  const puerto = /** @type {import('node:net').AddressInfo} */ (servidor.address()).port
+  config.hostControl = `localhost:${puerto}`
+  config.hostContenido = `127.0.0.1:${puerto}`
+  t.after(() => new Promise((listo) => { servidor.close(() => listo(undefined)) }))
+  return { puerto, llamadas, control: `http://localhost:${puerto}`, contenido: `http://127.0.0.1:${puerto}` }
 }
 
-function pedir(puerto, { metodo = 'GET', ruta = '/', cabeceras = {}, cuerpo } = {}) {
+/**
+ * Un pedido al puente. en dice a cual de sus dos nombres: 'control' (por defecto) o 'contenido'.
+ * @param {number} puerto
+ * @param {any} [opciones]
+ */
+function pedir(puerto, { metodo = 'GET', ruta = '/', cabeceras = {}, cuerpo, en = 'control' } = {}) {
+  const host = en === 'contenido' ? `127.0.0.1:${puerto}` : en === 'control' ? `localhost:${puerto}` : en
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: puerto, method: metodo, path: ruta, headers: cabeceras }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: puerto, method: metodo, path: ruta, headers: { host, ...cabeceras } }, (res) => {
       const partes = []
       res.on('data', (c) => partes.push(c))
       res.on('end', () => resolve({ estado: res.statusCode, cabeceras: res.headers, texto: Buffer.concat(partes).toString('utf8') }))
+      res.on('error', reject)
+      res.on('aborted', () => resolve({ estado: res.statusCode, cabeceras: res.headers, texto: '', cortado: true }))
     })
     req.on('error', reject)
     if (cuerpo !== undefined) req.write(cuerpo)
@@ -42,19 +55,19 @@ function pedir(puerto, { metodo = 'GET', ruta = '/', cabeceras = {}, cuerpo } = 
   })
 }
 
+const abrir = (puerto, sitio, { scripts = false, cabeceras = {} } = {}) =>
+  pedir(puerto, { ruta: `/abrir?sitio=${encodeURIComponent(sitio)}${scripts ? '&scripts=si' : ''}`, cabeceras })
+
 test('un POST al sitio de la PC abierto llega con cuerpo, cookie del sitio y origen del sitio', async (t) => {
-  const { puerto, llamadas, propio } = await armar(t, {
+  const { puerto, llamadas, control } = await armar(t, {
     responder: () => new Response('{"ok":true}', { headers: { 'content-type': 'application/json' } }),
   })
+  await abrir(puerto, ZE + '/gestion/', { scripts: true })
   const cuerpo = JSON.stringify({ usuario: 'alguien', clave: 'una-clave' })
   const r = await pedir(puerto, {
     metodo: 'POST',
     ruta: '/s/http/localhost:8788/api/gestion/login',
-    cabeceras: {
-      cookie: `marcador_scripts=1; ze_sesion=abc; ${recordado(ZE)}`,
-      origin: propio,
-      'content-type': 'application/json',
-    },
+    cabeceras: { cookie: 'ze_sesion=abc', origin: control, 'content-type': 'application/json' },
     cuerpo,
   })
   assert.equal(r.estado, 200)
@@ -70,64 +83,74 @@ test('un POST al sitio de la PC abierto llega con cuerpo, cookie del sitio y ori
 })
 
 test('un POST a un sitio real da 405 y no sale ningun pedido', async (t) => {
-  const { puerto, llamadas, propio } = await armar(t)
+  const { puerto, llamadas, contenido } = await armar(t)
+  await abrir(puerto, 'https://celfar.com.ar')
   const r = await pedir(puerto, {
+    en: 'contenido',
     metodo: 'POST',
     ruta: '/s/https/celfar.com.ar/api/contacto',
-    cabeceras: { cookie: `sesion=abc; ${recordado(ZE)}`, origin: propio, 'content-type': 'application/json' },
+    cabeceras: { cookie: 'sesion=abc', origin: contenido, 'content-type': 'application/json' },
     cuerpo: '{}',
   })
   assert.equal(r.estado, 405)
   assert.equal(llamadas.length, 0)
 })
 
-test('un GET a un sitio real no lleva cookie ni origen', async (t) => {
-  const { puerto, llamadas, propio } = await armar(t, {
+test('un GET a un sitio real no lleva cookie ni origen, y de vuelta pasan solo las cabeceras de la lista', async (t) => {
+  const { puerto, llamadas, contenido } = await armar(t, {
     responder: () => new Response('hola', {
-      headers: [['content-type', 'text/plain'], ['set-cookie', 'rastreo=1; Path=/']],
+      headers: [
+        ['content-type', 'text/plain'], ['set-cookie', 'rastreo=1; Path=/'], ['www-authenticate', 'Basic realm="x"'],
+        ['refresh', '0; url=https://otro.example'], ['service-worker-allowed', '/'], ['access-control-allow-origin', '*'], ['x-propia', 'algo'],
+      ],
     }),
   })
+  await abrir(puerto, 'https://celfar.com.ar')
   const r = await pedir(puerto, {
+    en: 'contenido',
     ruta: '/s/https/celfar.com.ar/algo.txt',
-    cabeceras: { cookie: `sesion=abc; ${recordado(ZE)}`, origin: propio, referer: `${propio}/` },
+    cabeceras: { cookie: 'sesion=abc', origin: contenido, referer: `${contenido}/` },
   })
   assert.equal(r.estado, 200)
   assert.equal(llamadas.length, 1)
   assert.deepEqual(Object.keys(llamadas[0].init.headers).sort(), ['accept', 'accept-language', 'user-agent'])
   assert.equal(llamadas[0].init.body, undefined)
-  assert.equal(r.cabeceras['set-cookie'], undefined)
+  for (const fuera of ['set-cookie', 'www-authenticate', 'refresh', 'service-worker-allowed', 'access-control-allow-origin', 'x-propia']) {
+    assert.equal(r.cabeceras[fuera], undefined, fuera)
+  }
+  assert.equal(r.cabeceras['content-type'], 'text/plain')
 })
 
-test('un POST a un sitio de la PC que no es el abierto da 405', async (t) => {
-  const { puerto, llamadas, propio } = await armar(t)
-  const r = await pedir(puerto, {
-    metodo: 'POST',
-    ruta: '/s/http/localhost:9999/api/algo',
-    cabeceras: { cookie: `ze_sesion=abc; ${recordado(ZE)}`, origin: propio },
-    cuerpo: '{}',
-  })
-  assert.equal(r.estado, 405)
+test('un sitio que no se abrio no se sirve, en ninguno de los dos origenes, y no sale ningun pedido', async (t) => {
+  const { puerto, llamadas } = await armar(t)
+  // sin nada abierto
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/https/malo.example/p' })).estado, 403)
+  // con un sitio de la PC abierto: ni otro de afuera, ni otro puerto de la PC, ni una direccion de la red
+  await abrir(puerto, ZE, { scripts: true })
+  for (const ruta of ['/s/https/malo.example/p', '/s/http/localhost:9999/algo.txt', '/s/http/127.0.0.1:9333/json', '/s/http/192.168.0.1/', '/s/http/169.254.169.254/latest/']) {
+    assert.equal((await pedir(puerto, { en: 'contenido', ruta })).estado, 403, ruta)
+    assert.equal((await pedir(puerto, { en: 'control', ruta })).estado, 403, ruta)
+  }
+  // con un sitio de afuera abierto, otro de afuera tampoco
+  await abrir(puerto, 'https://celfar.com.ar')
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/https/malo.example/p' })).estado, 403)
   assert.equal(llamadas.length, 0)
 })
 
-test('un GET a un sitio de la PC que no es el abierto no lleva la cookie del abierto', async (t) => {
+test('el sitio de la PC abierto no se sirve en el origen de contenido', async (t) => {
   const { puerto, llamadas } = await armar(t)
-  await pedir(puerto, {
-    ruta: '/s/http/localhost:9999/algo.txt',
-    cabeceras: { cookie: `ze_sesion=abc; ${recordado(ZE)}` },
-  })
-  assert.equal(llamadas.length, 1)
-  assert.equal(llamadas[0].init.headers.cookie, undefined)
+  await abrir(puerto, ZE)
+  const r = await pedir(puerto, { en: 'contenido', ruta: '/s/http/localhost:8788/gestion/', cabeceras: { cookie: 'ze_sesion=abc' } })
+  assert.equal(r.estado, 403)
+  assert.equal(llamadas.length, 0)
 })
 
 test('una ruta de la raiz con un sitio de la PC abierto se reenvia tal cual', async (t) => {
   const { puerto, llamadas } = await armar(t, {
     responder: () => new Response('{"href":"/gestion/","usuario":"x"}', { headers: { 'content-type': 'application/json' } }),
   })
-  const r = await pedir(puerto, {
-    ruta: '/api/gestion/yo?x=1',
-    cabeceras: { cookie: `ze_sesion=abc; ${recordado(ZE)}`, accept: 'application/json' },
-  })
+  await abrir(puerto, ZE)
+  const r = await pedir(puerto, { ruta: '/api/gestion/yo?x=1', cabeceras: { cookie: 'ze_sesion=abc', accept: 'application/json' } })
   assert.equal(r.estado, 200)
   assert.equal(r.texto, '{"href":"/gestion/","usuario":"x"}')
   assert.equal(llamadas.length, 1)
@@ -140,111 +163,271 @@ test('una pagina que llega por una ruta de la raiz igual carga el marcador', asy
   const { puerto } = await armar(t, {
     responder: () => new Response('<html><head></head><body><a href="/gestion/">ir</a></body></html>', { headers: { 'content-type': 'text/html' } }),
   })
-  const r = await pedir(puerto, { ruta: '/gestion/', cabeceras: { cookie: recordado(ZE) } })
+  await abrir(puerto, ZE)
+  const r = await pedir(puerto, { ruta: '/gestion/' })
   assert.equal(r.estado, 200)
   assert.match(r.texto, /\/_marcador\/marcador\.js/)
   assert.match(r.texto, /href="\/s\/http\/localhost:8788\/gestion\/"/)
+  assert.match(r.texto, /<meta name="marcador-ingreso" content="1">/)
 })
 
-test('una ruta de la raiz sin sitio abierto da 404 y no sale ningun pedido', async (t) => {
+test('una ruta de la raiz sin sitio de la PC abierto da 404 y no sale ningun pedido', async (t) => {
   const { puerto, llamadas } = await armar(t)
-  const r = await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras: { cookie: 'ze_sesion=abc' } })
-  assert.equal(r.estado, 404)
+  assert.equal((await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras: { cookie: 'ze_sesion=abc' } })).estado, 404)
+  await abrir(puerto, 'https://celfar.com.ar')
+  assert.equal((await pedir(puerto, { ruta: '/api/gestion/yo' })).estado, 404)
+  // y en el origen de contenido nunca, aunque haya un sitio de la PC abierto
+  await abrir(puerto, ZE)
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/api/gestion/yo', cabeceras: { cookie: 'ze_sesion=abc' } })).estado, 404)
   assert.equal(llamadas.length, 0)
 })
 
-test('set-cookie del sitio de la PC vuelve sin Domain y sin pisar las cookies del puente', async (t) => {
+test('set-cookie del sitio de la PC vuelve sin Domain', async (t) => {
   const { puerto } = await armar(t, {
     responder: () => new Response('{}', {
-      headers: [
-        ['content-type', 'application/json'],
-        ['set-cookie', 'ze_sesion=tok; HttpOnly; Secure; SameSite=Strict; Path=/; Domain=localhost; Max-Age=100'],
-        ['set-cookie', 'marcador_sitio=https%3A%2F%2Fevil.example; Path=/'],
-      ],
+      headers: [['content-type', 'application/json'], ['set-cookie', 'ze_sesion=tok; HttpOnly; Secure; SameSite=Strict; Path=/; Domain=localhost; Max-Age=100']],
     }),
   })
-  const r = await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras: { cookie: recordado(ZE) } })
+  await abrir(puerto, ZE)
+  const r = await pedir(puerto, { ruta: '/api/gestion/yo' })
   assert.deepEqual(r.cabeceras['set-cookie'], ['ze_sesion=tok; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=100'])
 })
 
-test('abrir un sitio de la PC lo recuerda y abrir uno real lo olvida', async (t) => {
-  const { puerto } = await armar(t)
-  const local = await pedir(puerto, { ruta: `/abrir?sitio=${encodeURIComponent(ZE + '/gestion/')}&scripts=si` })
+test('abrir un sitio de la PC lo deja en el origen de control; uno de afuera va al de contenido', async (t) => {
+  const { puerto, contenido } = await armar(t)
+  const local = await abrir(puerto, ZE + '/gestion/?x=1', { scripts: true })
   assert.equal(local.estado, 302)
-  assert.equal(local.cabeceras.location, '/s/http/localhost:8788/gestion/')
-  assert.deepEqual(local.cabeceras['set-cookie'], [
-    'marcador_scripts=1; Path=/; SameSite=Lax',
-    `${recordado(ZE)}; Path=/; SameSite=Lax`,
-  ])
-  const real = await pedir(puerto, { ruta: '/abrir?sitio=https://celfar.com.ar', cabeceras: { cookie: recordado(ZE) } })
+  assert.equal(local.cabeceras.location, '/s/http/localhost:8788/gestion/?x=1')
+  const real = await abrir(puerto, 'https://celfar.com.ar/proyectos')
   assert.equal(real.estado, 302)
-  assert.ok(real.cabeceras['set-cookie'].includes('marcador_sitio=; Path=/; Max-Age=0'))
+  assert.equal(real.cabeceras.location, `${contenido}/s/https/celfar.com.ar/proyectos`)
 })
 
-test('abrir otro sitio vence las cookies del anterior y reabrir el mismo no', async (t) => {
+test('el puente no deja ninguna cookie propia: lo abierto vive en su memoria', async (t) => {
+  const { puerto, llamadas } = await armar(t)
+  const r = await abrir(puerto, ZE, { scripts: true })
+  assert.equal(r.cabeceras['set-cookie'], undefined)
+  // una cookie con el nombre viejo, puesta por una pagina, no abre nada
+  await abrir(puerto, 'https://celfar.com.ar')
+  const falsa = `marcador_sitio=${encodeURIComponent(ZE)}; marcador_scripts=1`
+  assert.equal((await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras: { cookie: falsa } })).estado, 404)
+  assert.equal((await pedir(puerto, { ruta: '/s/http/localhost:8788/gestion/', cabeceras: { cookie: falsa } })).estado, 403)
+  assert.equal(llamadas.length, 0)
+})
+
+test('abrir otro sitio limpia lo que dejo el anterior; reabrir el mismo no', async (t) => {
   const { puerto } = await armar(t)
-  const cookie = `marcador_scripts=1; ze_sesion=abc; otra=2; ${recordado(ZE)}`
-  const otro = await pedir(puerto, { ruta: '/abrir?sitio=http://localhost:8791/', cabeceras: { cookie } })
-  assert.deepEqual(otro.cabeceras['set-cookie'], [
-    'marcador_scripts=0; Path=/; SameSite=Lax',
-    `${recordado('http://localhost:8791')}; Path=/; SameSite=Lax`,
-    'ze_sesion=; Path=/; Max-Age=0',
-    'otra=; Path=/; Max-Age=0',
-  ])
-  const afuera = await pedir(puerto, { ruta: '/abrir?sitio=https://celfar.com.ar', cabeceras: { cookie } })
-  assert.ok(afuera.cabeceras['set-cookie'].includes('ze_sesion=; Path=/; Max-Age=0'))
-  const mismo = await pedir(puerto, { ruta: `/abrir?sitio=${encodeURIComponent(ZE + '/gestion/')}&scripts=si`, cabeceras: { cookie } })
-  assert.deepEqual(mismo.cabeceras['set-cookie'], [
-    'marcador_scripts=1; Path=/; SameSite=Lax',
-    `${recordado(ZE)}; Path=/; SameSite=Lax`,
-  ])
+  await abrir(puerto, ZE)
+  const cookie = 'ze_sesion=abc; otra=2'
+  const otro = await abrir(puerto, 'http://localhost:8791/', { cabeceras: { cookie } })
+  assert.equal(otro.cabeceras['clear-site-data'], '"cookies", "storage"')
+  assert.deepEqual(otro.cabeceras['set-cookie'], ['ze_sesion=; Path=/; Max-Age=0', 'otra=; Path=/; Max-Age=0'])
+  const mismo = await abrir(puerto, 'http://localhost:8791/otra', { cabeceras: { cookie } })
+  assert.equal(mismo.cabeceras['clear-site-data'], undefined)
+  assert.equal(mismo.cabeceras['set-cookie'], undefined)
+})
+
+test('el primer documento de un sitio de afuera limpia lo que guardo el anterior, y solo el primero', async (t) => {
+  const { puerto } = await armar(t, { responder: () => new Response('<html><body>hola</body></html>', { headers: { 'content-type': 'text/html' } }) })
+  await abrir(puerto, 'https://celfar.com.ar')
+  const primero = await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/' })
+  assert.equal(primero.cabeceras['clear-site-data'], '"cookies", "storage"')
+  const segundo = await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/otra' })
+  assert.equal(segundo.cabeceras['clear-site-data'], undefined)
 })
 
 test('un POST que viene de otro sitio o sin origen da 403 y no sale ningun pedido', async (t) => {
   const { puerto, llamadas } = await armar(t)
+  await abrir(puerto, ZE)
   const base = { metodo: 'POST', ruta: '/api/gestion/login', cuerpo: '{}' }
-  const ajeno = await pedir(puerto, { ...base, cabeceras: { cookie: `ze_sesion=abc; ${recordado(ZE)}`, origin: 'https://evil.example' } })
-  assert.equal(ajeno.estado, 403)
-  const sinOrigen = await pedir(puerto, { ...base, cabeceras: { cookie: `ze_sesion=abc; ${recordado(ZE)}` } })
-  assert.equal(sinOrigen.estado, 403)
+  assert.equal((await pedir(puerto, { ...base, cabeceras: { cookie: 'ze_sesion=abc', origin: 'https://evil.example' } })).estado, 403)
+  assert.equal((await pedir(puerto, { ...base, cabeceras: { cookie: 'ze_sesion=abc' } })).estado, 403)
   assert.equal(llamadas.length, 0)
 })
 
-test('una cookie marcador_sitio falsificada con un sitio de afuera no sirve', async (t) => {
-  const { puerto, llamadas, propio } = await armar(t)
-  for (const falso of ['https://celfar.com.ar', 'http://localhost:8788@evil.example', 'http://localhost.evil.example', 'cualquier cosa', 'http://localhost:8788/ruta']) {
-    const cookie = `sesion=abc; ${recordado(falso)}`
-    const raizDelSitio = await pedir(puerto, { ruta: '/api/algo', cabeceras: { cookie } })
-    assert.equal(raizDelSitio.estado, 404, falso)
-    const post = await pedir(puerto, { metodo: 'POST', ruta: '/s/https/celfar.com.ar/api/contacto', cabeceras: { cookie, origin: propio }, cuerpo: '{}' })
-    assert.equal(post.estado, 405, falso)
+test('al origen de control no se entra desde otra pagina: ni al inicio, ni a /abrir, ni al sitio abierto', async (t) => {
+  const { puerto, llamadas } = await armar(t)
+  await abrir(puerto, ZE)
+  for (const desde of ['cross-site', 'same-site']) {
+    const cabeceras = { 'sec-fetch-site': desde, cookie: 'ze_sesion=abc' }
+    assert.equal((await pedir(puerto, { ruta: '/', cabeceras })).estado, 403, desde)
+    assert.equal((await pedir(puerto, { ruta: '/abrir?sitio=https://malo.example/p&scripts=si', cabeceras })).estado, 403, desde)
+    assert.equal((await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras })).estado, 403, desde)
+    assert.equal((await pedir(puerto, { ruta: '/s/http/localhost:8788/gestion/', cabeceras })).estado, 403, desde)
+  }
+  assert.equal(llamadas.length, 0)
+  // /abrir desde otra pagina no cambio nada: el sitio de la PC sigue abierto y el de afuera no
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/https/malo.example/p' })).estado, 403)
+  assert.equal((await pedir(puerto, { ruta: '/api/gestion/yo' })).estado, 200)
+  // escribiendo la direccion (none) o desde sus propias paginas (same-origin) si se entra
+  assert.equal((await pedir(puerto, { ruta: '/', cabeceras: { 'sec-fetch-site': 'none' } })).estado, 200)
+  assert.equal((await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras: { 'sec-fetch-site': 'same-origin' } })).estado, 200)
+})
+
+test('con modoIngreso apagado un sitio de la PC se trata como uno de afuera: solo mirar, sin cookies', async (t) => {
+  const { puerto, llamadas, contenido } = await armar(t, { extra: { modoIngreso: false } })
+  const r = await abrir(puerto, ZE + '/gestion/')
+  assert.equal(r.cabeceras.location, `${contenido}/s/http/localhost:8788/gestion/`)
+  const cookie = 'ze_sesion=abc'
+  const post = await pedir(puerto, { en: 'contenido', metodo: 'POST', ruta: '/s/http/localhost:8788/api/gestion/login', cabeceras: { cookie, origin: contenido }, cuerpo: '{}' })
+  assert.equal(post.estado, 405)
+  assert.equal((await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras: { cookie } })).estado, 404)
+  assert.equal(llamadas.length, 0)
+  const get = await pedir(puerto, { en: 'contenido', ruta: '/s/http/localhost:8788/gestion/', cabeceras: { cookie } })
+  assert.equal(get.estado, 200)
+  assert.equal(llamadas[0].init.headers.cookie, undefined)
+})
+
+test('un cuerpo mas grande que el tope da 413 y no sale ningun pedido', async (t) => {
+  const { puerto, llamadas, control } = await armar(t, { extra: { cuerpoMaxBytes: 16 } })
+  await abrir(puerto, ZE)
+  const r = await pedir(puerto, { metodo: 'POST', ruta: '/api/gestion/algo', cabeceras: { origin: control }, cuerpo: 'x'.repeat(64) })
+  assert.equal(r.estado, 413)
+  assert.equal(llamadas.length, 0)
+})
+
+test('con los scripts apagados la pagina sale con una politica que solo deja correr el marcador', async (t) => {
+  const pagina = '<html><head></head><body><img src=x onerror=alert(1)><script>alert(2)</script x></body></html>'
+  const { puerto } = await armar(t, { responder: () => new Response(pagina, { headers: { 'content-type': 'text/html' } }) })
+  await abrir(puerto, 'https://celfar.com.ar')
+  const sin = await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/' })
+  assert.equal(sin.cabeceras['content-security-policy'], `script-src http://127.0.0.1:${puerto}/_marcador/; object-src 'none'; base-uri 'none'`)
+  // en el sitio de la PC, igual, con el nombre del origen de control
+  await abrir(puerto, ZE)
+  const local = await pedir(puerto, { ruta: '/gestion/' })
+  assert.equal(local.cabeceras['content-security-policy'], `script-src http://localhost:${puerto}/_marcador/; object-src 'none'; base-uri 'none'`)
+  // con los scripts prendidos a pedido, no va
+  await abrir(puerto, 'https://celfar.com.ar', { scripts: true })
+  const con = await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/' })
+  assert.equal(con.cabeceras['content-security-policy'], undefined)
+})
+
+test('una redireccion a otro sitio publico se sigue, en el origen de contenido', async (t) => {
+  const { puerto, llamadas, contenido } = await armar(t, {
+    responder: (url) => url === 'https://celfar.com.ar/'
+      ? new Response(null, { status: 301, headers: { location: 'https://www.celfar.com.ar/inicio?x=1' } })
+      : new Response('ok', { headers: { 'content-type': 'text/plain' } }),
+  })
+  await abrir(puerto, 'https://celfar.com.ar')
+  const r = await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/' })
+  assert.equal(r.estado, 302)
+  assert.equal(r.cabeceras.location, `${contenido}/s/https/www.celfar.com.ar/inicio?x=1`)
+  const sigue = await pedir(puerto, { en: 'contenido', ruta: '/s/https/www.celfar.com.ar/inicio?x=1' })
+  assert.equal(sigue.estado, 200)
+  assert.equal(llamadas[1].url, 'https://www.celfar.com.ar/inicio?x=1')
+})
+
+test('una redireccion dentro del mismo sitio queda en el mismo origen', async (t) => {
+  const { puerto } = await armar(t, { responder: () => new Response(null, { status: 302, headers: { location: '/gestion/entrar' } }) })
+  await abrir(puerto, ZE)
+  const r = await pedir(puerto, { ruta: '/gestion/' })
+  assert.equal(r.estado, 302)
+  assert.equal(r.cabeceras.location, '/s/http/localhost:8788/gestion/entrar')
+})
+
+test('una redireccion a esta PC o a la red local no se sigue, tampoco con un nombre que apunta ahi', async (t) => {
+  const destinos = ['http://127.0.0.1:9333/json', 'http://localhost:8788/api', 'http://192.168.0.1/', 'http://169.254.169.254/latest/', 'http://[::1]:9333/', 'https://interno.malo.example/', 'ftp://malo.example/x']
+  let i = 0
+  const { puerto, llamadas } = await armar(t, {
+    responder: () => new Response(null, { status: 302, headers: { location: destinos[i] } }),
+    resolver: async (nombre) => (nombre === 'interno.malo.example' ? ['93.184.216.34', '10.0.0.5'] : ['93.184.216.34']),
+  })
+  await abrir(puerto, 'https://malo.example', { scripts: true })
+  for (i = 0; i < destinos.length; i++) {
+    const r = await pedir(puerto, { en: 'contenido', ruta: '/s/https/malo.example/salto' })
+    assert.ok(r.estado === 403 || r.estado === 502, `${destinos[i]} dio ${r.estado}`)
+    assert.equal(r.cabeceras.location, undefined, destinos[i])
+  }
+  const antes = llamadas.length
+  // y el destino no quedo abierto
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/http/127.0.0.1:9333/json' })).estado, 403)
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/https/interno.malo.example/' })).estado, 403)
+  assert.equal(llamadas.length, antes)
+})
+
+test('un nombre que no se puede resolver no se sigue', async (t) => {
+  const { puerto } = await armar(t, {
+    responder: () => new Response(null, { status: 302, headers: { location: 'https://no-existe.example/' } }),
+    resolver: async () => [],
+  })
+  await abrir(puerto, 'https://celfar.com.ar')
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/' })).estado, 403)
+})
+
+test('un pedido para instalar un service worker se rechaza y no sale', async (t) => {
+  const { puerto, llamadas } = await armar(t)
+  await abrir(puerto, 'https://celfar.com.ar', { scripts: true })
+  const r = await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/sw.js', cabeceras: { 'service-worker': 'script' } })
+  assert.equal(r.estado, 403)
+  await abrir(puerto, ZE, { scripts: true })
+  assert.equal((await pedir(puerto, { ruta: '/sw.js', cabeceras: { 'service-worker': 'script' } })).estado, 403)
+  assert.equal(llamadas.length, 0)
+})
+
+test('el inicio y /abrir pedidos en el origen de contenido mandan al de control', async (t) => {
+  const { puerto, control } = await armar(t)
+  const inicio = await pedir(puerto, { en: 'contenido', ruta: '/' })
+  assert.equal(inicio.estado, 302)
+  assert.equal(inicio.cabeceras.location, `${control}/`)
+  const abre = await pedir(puerto, { en: 'contenido', ruta: '/abrir?sitio=celfar.com.ar' })
+  assert.equal(abre.cabeceras.location, `${control}/abrir?sitio=celfar.com.ar`)
+  // y eso no abrio nada
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/' })).estado, 403)
+})
+
+test('un sitio de afuera pedido en el origen de control se manda al de contenido', async (t) => {
+  const { puerto, llamadas, contenido } = await armar(t)
+  await abrir(puerto, 'https://celfar.com.ar')
+  const r = await pedir(puerto, { ruta: '/s/https/celfar.com.ar/proyectos?x=1' })
+  assert.equal(r.estado, 302)
+  assert.equal(r.cabeceras.location, `${contenido}/s/https/celfar.com.ar/proyectos?x=1`)
+  assert.equal(llamadas.length, 0)
+})
+
+test('un nombre de host que no es ninguno de los dos del puente se rechaza', async (t) => {
+  const { puerto, llamadas } = await armar(t)
+  await abrir(puerto, ZE)
+  for (const en of ['evil.example', `evil.example:${puerto}`, 'localhost', `127.0.0.1.evil.example:${puerto}`]) {
+    assert.equal((await pedir(puerto, { en, ruta: '/api/gestion/yo' })).estado, 403, en)
   }
   assert.equal(llamadas.length, 0)
 })
 
-test('con modoIngreso apagado todo queda como antes', async (t) => {
-  const { puerto, llamadas, propio } = await armar(t, { extra: { modoIngreso: false } })
-  const cookie = `ze_sesion=abc; ${recordado(ZE)}`
-  const post = await pedir(puerto, { metodo: 'POST', ruta: '/s/http/localhost:8788/api/gestion/login', cabeceras: { cookie, origin: propio }, cuerpo: '{}' })
-  assert.equal(post.estado, 405)
-  const raizDelSitio = await pedir(puerto, { ruta: '/api/gestion/yo', cabeceras: { cookie } })
-  assert.equal(raizDelSitio.estado, 404)
-  assert.equal(llamadas.length, 0)
-  const get = await pedir(puerto, { ruta: '/s/http/localhost:8788/gestion/', cabeceras: { cookie } })
-  assert.equal(get.estado, 200)
-  assert.equal(llamadas[0].init.headers.cookie, undefined)
-  const abrir = await pedir(puerto, { ruta: `/abrir?sitio=${encodeURIComponent(ZE)}` })
-  assert.equal(abrir.cabeceras['set-cookie'].some((c) => c.startsWith('marcador_sitio=')), false)
+test('los archivos del marcador se sirven en los dos origenes y de ahi no se sale', async (t) => {
+  const { puerto } = await armar(t)
+  for (const en of ['control', 'contenido']) {
+    assert.equal((await pedir(puerto, { en, ruta: '/_marcador/marcador.js' })).estado, 200, en)
+    assert.equal((await pedir(puerto, { en, ruta: '/_marcador/core/registro.js' })).estado, 200, en)
+    assert.equal((await pedir(puerto, { en, ruta: '/_marcador/..%2f..%2fpackage.json' })).estado, 404, en)
+    assert.equal((await pedir(puerto, { en, ruta: '/_marcador/core/../../package.json' })).estado, 404, en)
+  }
 })
 
-test('un cuerpo mas grande que el tope da 413 y no sale ningun pedido', async (t) => {
-  const { puerto, llamadas, propio } = await armar(t, { extra: { cuerpoMaxBytes: 16 } })
-  const r = await pedir(puerto, {
-    metodo: 'POST',
-    ruta: '/api/gestion/algo',
-    cabeceras: { cookie: recordado(ZE), origin: propio },
-    cuerpo: 'x'.repeat(64),
+test('una pagina mas grande que el tope no se prepara', async (t) => {
+  const { puerto } = await armar(t, {
+    extra: { textoMaxBytes: 50 },
+    responder: () => new Response('<html><body>' + 'x'.repeat(200) + '</body></html>', { headers: { 'content-type': 'text/html' } }),
   })
-  assert.equal(r.estado, 413)
-  assert.equal(llamadas.length, 0)
+  await abrir(puerto, 'https://celfar.com.ar')
+  assert.equal((await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/' })).estado, 502)
+})
+
+test('una respuesta que se corta a mitad de camino no tumba el puente', async (t) => {
+  let cortar = true
+  const { puerto } = await armar(t, {
+    responder: () => {
+      if (!cortar) return new Response('entero', { headers: { 'content-type': 'application/octet-stream' } })
+      const cuerpo = new ReadableStream({
+        start(c) { c.enqueue(new TextEncoder().encode('medio')) },
+        pull(c) { c.error(new Error('se corto')) },
+      })
+      return new Response(cuerpo, { headers: { 'content-type': 'application/octet-stream' } })
+    },
+  })
+  await abrir(puerto, 'https://celfar.com.ar')
+  await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/video.bin' }).catch(() => null)
+  cortar = false
+  const despues = await pedir(puerto, { en: 'contenido', ruta: '/s/https/celfar.com.ar/otro.bin' })
+  assert.equal(despues.estado, 200)
+  assert.equal(despues.texto, 'entero')
 })

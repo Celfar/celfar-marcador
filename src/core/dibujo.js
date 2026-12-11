@@ -49,7 +49,7 @@ export function simplificar(puntos, minimo = 4, maximo = 60) {
     if (Math.hypot(puntos[i].x - ultimo.x, puntos[i].y - ultimo.y) >= minimo) salida.push(puntos[i])
   }
   salida.push(puntos[puntos.length - 1])
-  if (salida.length <= maximo) return salida
+  if (salida.length <= maximo) return salida // mutar:ignorar (con justo el tope, elegir de nuevo da los mismos puntos)
   return Array.from({ length: maximo }, (_, i) => salida[Math.round((i * (salida.length - 1)) / (maximo - 1))])
 }
 
@@ -59,8 +59,8 @@ export function fraccionCubierta(rect, caja) {
   if (!area) return 0
   const ancho = Math.min(rect.left + rect.width, caja.x + caja.ancho) - Math.max(rect.left, caja.x)
   const alto = Math.min(rect.top + rect.height, caja.y + caja.alto) - Math.max(rect.top, caja.y)
-  if (ancho <= 0 || alto <= 0) return 0
-  return redondear((ancho * alto) / area)
+  // Si no se tocan, el ancho o el alto en comun dan negativo: cuentan como cero.
+  return redondear((Math.max(0, ancho) * Math.max(0, alto)) / area)
 }
 
 /** Las dos aletas de la punta de una flecha que va de desde a hasta. null si no hay direccion. */

@@ -120,7 +120,35 @@ test('nombreLegible: tipo mas texto cuando hay, posicion y seccion cuando no', (
 
 test('ordinal en castellano con genero', () => {
   assert.equal(ordinal(1, 'f'), 'primera')
-  assert.equal(ordinal(3, 'm'), 'tercero')
+  // Va siempre antes del nombre: "primer bloque", "tercer parrafo".
+  assert.equal(ordinal(1, 'm'), 'primer')
+  assert.equal(ordinal(3, 'm'), 'tercer')
+  assert.equal(ordinal(2, 'm'), 'segundo')
   assert.equal(ordinal(10, 'f'), 'decima')
   assert.equal(ordinal(11, 'm'), 'numero 11')
+})
+
+test('"de" y el articulo se contraen: "del formulario", "de la tabla", "del septimo bloque"', () => {
+  const form = nodo('form', { 'aria-label': 'Activar' }, [nodo('p', {}, []), nodo('p', {}, []), nodo('p', {}, [])])
+  const bloques = Array.from({ length: 7 }, () => nodo('div', {}, []))
+  const tabla = nodo('table', {}, [])
+  bloques[6].childNodes.push(tabla)
+  bloques[6].children.push(tabla)
+  tabla.parentElement = bloques[6]
+  nodo('body', {}, [nodo('main', {}, [form, ...bloques])])
+  assert.equal(nombreLegible(form.children[2]), 'tercer parrafo del formulario Activar')
+  assert.equal(nombreLegible(form.children[0]), 'primer parrafo del formulario Activar')
+  assert.equal(nombreLegible(tabla), 'tabla del septimo bloque de la pagina')
+})
+
+test('un boton armado con dos partes se nombra con un espacio entre ellas, no pegado', () => {
+  const b = nodo('button', {}, [nodo('strong', {}, ['El mapa']), nodo('span', {}, ['Las 15 cafeterias'])])
+  nodo('body', {}, [b])
+  assert.equal(nombreLegible(b), 'boton El mapa Las 15 cafeterias')
+})
+
+test('una palabra con una parte resaltada no se parte', () => {
+  const b = nodo('button', {}, [nodo('b', {}, ['Hol']), 'a mundo'])
+  nodo('body', {}, [b])
+  assert.equal(nombreLegible(b), 'boton Hola mundo')
 })

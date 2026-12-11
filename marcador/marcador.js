@@ -2,36 +2,42 @@
 // Dibuja la barra, el panel y la caja de seleccion; traduce lo que hace la persona a cambios del
 // registro (src/core/registro.js) y sabe deshacerlos. No toca el sitio real.
 
-import { referencia, nombreLegible, tipoDe, esDato, colapsar } from './core/referencias.js'
+import { referencia, nombreLegible, tipoDe, esDato, esTextoDePantalla, colapsar } from './core/referencias.js'
 import { crearRegistro, describir } from './core/registro.js'
 import { PIEZAS, arbolDe, lugaresPara, datosDeAgregado } from './core/piezas.js'
 import {
   anclar, desanclar, simplificar, rectDeCaja, fraccionCubierta, puntaDeFlecha,
   datosDeFlecha, datosDeCaja, datosDeTrazo, datosDeNota,
 } from './core/dibujo.js'
-import { limpiarNota } from './core/texto.js'
+import { limpiarNota, unaLinea } from './core/texto.js'
 
 // Inyectado desde afuera (programa de escritorio, src/escritorio.js) trae su configuracion en
 // window.__marcadorConfig y sus estilos en window.__marcadorCss. Servido por el puente, las lee del HTML.
-const config = window.__marcadorConfig || null
+const ventana = /** @type {any} */ (window)
+const config = ventana.__marcadorConfig || null
 
-if (window.__marcadorCss) {
+if (ventana.__marcadorCss) {
   // Una hoja construida por script: la CSP de un programa que frena el estilo en linea no la frena (P23).
   const hoja = new CSSStyleSheet()
-  hoja.replaceSync(window.__marcadorCss)
+  hoja.replaceSync(ventana.__marcadorCss)
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, hoja]
 }
 
-const sitio = config?.sitio || document.querySelector('meta[name="marcador-sitio"]')?.content || location.origin
-const paginaOriginal = config?.pagina || sitio + location.pathname.replace(/^\/s\/https?\/[^/]+/, '') + location.search
+/** La marca que el puente deja en el HTML: <meta name="marcador-nombre">. */
+const metaDe = (nombre) => /** @type {HTMLMetaElement | null} */ (document.querySelector(`meta[name="marcador-${nombre}"]`))
+
+const sitio = config?.sitio || metaDe('sitio')?.content || location.origin
+const paginaCompleta = config?.pagina || sitio + location.pathname.replace(/^\/s\/https?\/[^/]+/, '') + location.search
 const hostSitio = sitio.replace(/^https?:\/\//, '').replace(/^file:\/\/\/?/, '') || 'programa'
 
 // El puente avisa con dos marcas si la pagina corre con sus scripts y si tiene ingreso (sitio de la PC).
-const marca = (nombre) => (config ? config[nombre] === true : document.querySelector(`meta[name="marcador-${nombre}"]`)?.content === '1')
+const marca = (nombre) => (config ? config[nombre] === true : metaDe(nombre)?.content === '1')
 const conScripts = marca('scripts')
 const conIngreso = marca('ingreso')
 // En una pagina con ingreso hay datos de personas en pantalla: el registro no los copia (R28).
 const SIN_DATOS = { sinDatos: conIngreso }
+// Tampoco la busqueda de la direccion (?buscar=un+nombre): con ingreso la pagina se anota sin ella.
+const paginaOriginal = unaLinea(conIngreso ? paginaCompleta.replace(/\?[^#]*/, '') : paginaCompleta, 500)
 
 const registro = crearRegistro()
 const acciones = new Map() // n del cambio -> { deshacer, rehacer }
@@ -78,7 +84,7 @@ function cambiarModo(modo) {
 
 /** Marcando, ningun campo de la pagina conserva el foco: asi lo que se teclea no le llega. */
 function soltarFocoDeLaPagina() {
-  const activo = document.activeElement
+  const activo = /** @type {HTMLElement | null} */ (document.activeElement)
   if (activo && activo !== document.body && !esDelMarcador(activo) && !activo.isContentEditable) activo.blur()
 }
 
@@ -167,10 +173,14 @@ function esconder(el, ocultar) {
   )
 }
 
+// Tope de un texto en el registro: alcanza para un parrafo y no deja pasar una pagina entera.
+const TOPE_TEXTO = 600
+
 function puedeEditarTexto(el) {
   if (!el) return false
-  // Editar el texto de un dato lo copiaria al registro como el "antes".
-  if (esDato(el, SIN_DATOS)) return false
+  // Editar el texto de un dato lo copiaria al registro como el "antes". Un parrafo o un item de la
+  // pantalla si se cambia: el registro guarda solo el texto nuevo.
+  if (esDato(el, SIN_DATOS) && !esTextoDePantalla(el, SIN_DATOS)) return false
   const tag = el.tagName
   if (tag === 'IMG' || tag === 'SVG' || tag === 'VIDEO' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'PICTURE') return false
   const texto = (el.textContent || '').trim()
@@ -181,7 +191,7 @@ function puedeEditarTexto(el) {
 function empezarEdicion(el) {
   if (!puedeEditarTexto(el) || estado.comoEstaba) return
   terminarEdicion()
-  estado.editando = { el, htmlAntes: el.innerHTML, textoAntes: colapsar(el.textContent) }
+  estado.editando = { el, htmlAntes: el.innerHTML, textoAntes: colapsar(el.textContent), sinAntes: esTextoDePantalla(el, SIN_DATOS) }
   el.setAttribute('contenteditable', 'true')
   el.classList.add('mk-editando')
   el.focus()
@@ -198,7 +208,7 @@ function empezarEdicion(el) {
 function terminarEdicion(cancelar = false) {
   const ed = estado.editando
   if (!ed) return
-  const { el, htmlAntes, textoAntes } = ed
+  const { el, htmlAntes, textoAntes, sinAntes } = ed
   estado.editando = null
   el.removeAttribute('contenteditable')
   el.classList.remove('mk-editando')
@@ -215,7 +225,7 @@ function terminarEdicion(cancelar = false) {
     return
   }
   registrar(
-    { elemento: elementoDe(el), accion: 'texto', antes: textoAntes, despues: textoDespues },
+    { elemento: elementoDe(el), accion: 'texto', antes: sinAntes ? null : unaLinea(textoAntes, TOPE_TEXTO), despues: unaLinea(textoDespues, TOPE_TEXTO) },
     { deshacer: () => { el.innerHTML = htmlAntes }, rehacer: () => { el.innerHTML = htmlDespues } },
   )
 }
@@ -643,6 +653,9 @@ function moverArrastre(e) {
   dibujarGuia(arrastre.destino)
   if (arrastre.libre) ponerDesplazamiento(el, { dx: arrastre.base.dx + (e.clientX - arrastre.x0), dy: arrastre.base.dy + (e.clientY - arrastre.y0) })
   else restaurarTranslate(el, arrastre.previo)
+  // Soltar sobre la barra o el panel no hace nada: el cursor lo avisa. La caja sigue al elemento.
+  document.body.classList.toggle('mk-no-soltar', arrastre.cancelar)
+  actualizarCaja()
 }
 
 function desplazar(el, base, previo, final) {
@@ -659,7 +672,7 @@ function terminarArrastre() {
   dibujarGuia(null)
   if (!activo) return
   el.classList.remove('mk-arrastrando')
-  document.body.classList.remove('mk-arrastrando-cuerpo')
+  document.body.classList.remove('mk-arrastrando-cuerpo', 'mk-no-soltar')
   suprimirClick = true
   setTimeout(() => { suprimirClick = false }, 0)
   if (destino) soltar(el, destino)
@@ -737,6 +750,7 @@ function terminarTamano() {
     alto: [el.style.getPropertyValue('height'), el.style.getPropertyPriority('height')],
     max: [el.style.getPropertyValue('max-width'), el.style.getPropertyPriority('max-width')],
   }
+  /** @param {string} prop @param {string[]} par el valor en linea y su prioridad */
   const poner = (prop, [valor, prioridad]) => (valor ? el.style.setProperty(prop, valor, prioridad) : el.style.removeProperty(prop))
   const volver = () => { poner('width', t.anchoPrevio); poner('height', t.altoPrevio); poner('max-width', t.maxPrevio) }
   if (!despues.ancho && !despues.alto) {
@@ -765,6 +779,7 @@ function estiloInline(el, prop) {
   return [el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop)]
 }
 
+/** @param {HTMLElement} el @param {string} prop @param {string[]} par el valor en linea y su prioridad */
 function ponerEstilo(el, prop, [valor, prioridad]) {
   if (valor) el.style.setProperty(prop, valor, prioridad)
   else el.style.removeProperty(prop)
@@ -821,6 +836,20 @@ function seleccionar(el) {
   if (el) el.classList.add('mk-sel')
   actualizarCaja()
   actualizarPanel()
+  esquivarPanel(el)
+}
+
+/** Si el panel quedo encima de lo que se acaba de seleccionar y del otro costado no lo taparia, se pasa solo. */
+function esquivarPanel(el) {
+  if (!el || !ui.panel) return
+  const p = ui.panel.getBoundingClientRect()
+  const r = el.getBoundingClientRect()
+  const tapa = r.right > p.left && r.left < p.right && r.bottom > p.top && r.top < p.bottom
+  if (!tapa) return
+  const ancho = p.width + 32
+  const aLaIzquierda = document.body.classList.contains('mk-panel-izquierda')
+  const libreDelOtroLado = aLaIzquierda ? r.right < window.innerWidth - ancho : r.left > ancho
+  if (libreDelOtroLado) document.body.classList.toggle('mk-panel-izquierda')
 }
 
 // ---------- exportar ----------
@@ -857,7 +886,7 @@ function guardar() {
   actualizarBarra()
 }
 
-window.__marcador = { exportar, registro, meta }
+ventana.__marcador = { exportar, registro, meta }
 
 // ---------- interfaz: barra ----------
 
@@ -882,11 +911,17 @@ function montarBarra() {
   modos.append(ui.modoMarcar, ui.modoUsar)
   ui.dibujar = boton('Dibujar', alternarDibujar, 'Dibujar encima de la pagina: lapiz, caja, flecha y nota')
   ui.cuenta = crear('span', 'mk-cuenta', '0 cambios')
+  ui.cuenta.setAttribute('aria-live', 'polite')
   ui.deshacer = boton('Deshacer', deshacerUltimo, 'Deshacer el ultimo cambio (Ctrl+Z)')
   ui.comoEstaba = boton('Como estaba', alternarComoEstaba, 'Ver la pagina sin los cambios')
-  ui.guardar = boton('Guardar', guardar, 'Bajar los cambios en JSON y texto (respaldo; si estas en la app de Claude, escribi "listo")')
-  ui.guardar.classList.add('mk-principal')
-  barra.append(estadoEl, ui.sitio, modos, ui.dibujar, crear('span', 'mk-espacio'), ui.cuenta, ui.deshacer, ui.comoEstaba, ui.guardar)
+  ui.guardar = boton('Bajar copia', guardar, 'Baja una copia de los cambios a esta compu. No hace falta para terminar: alcanza con escribir "listo" en el chat de Claude.')
+  // Si la barra tapa algo de la pagina (los botones de abajo de un programa), se pasa arriba.
+  ui.correr = boton('Barra arriba', () => {
+    const corrido = document.body.classList.toggle('mk-corrido')
+    ui.correr.textContent = corrido ? 'Barra abajo' : 'Barra arriba'
+    actualizarCaja()
+  }, 'Pasar esta barra arriba o abajo, por si tapa algo de la pagina')
+  barra.append(estadoEl, ui.sitio, modos, ui.dibujar, crear('span', 'mk-espacio'), ui.cuenta, ui.deshacer, ui.comoEstaba, ui.correr, ui.guardar)
   document.body.append(barra)
 }
 
@@ -929,9 +964,14 @@ function montarPanel() {
   panel.setAttribute('aria-label', 'Elemento seleccionado')
   const cab = crear('div', 'mk-cab')
   ui.tipo = crear('span', 'mk-tipo', 'Nada seleccionado')
-  ui.quitar = boton('Quitar', () => seleccionar(null), 'Quitar la seleccion (Esc)')
+  ui.quitar = boton('Soltar', () => seleccionar(null), 'Dejar de tener esto seleccionado (Esc). No borra nada.')
   ui.quitar.classList.add('mk-chico')
-  cab.append(ui.tipo, ui.quitar)
+  // En una ventana chica el panel tapa parte de la pagina: se pasa al otro costado.
+  ui.lado = boton('Al otro lado', () => document.body.classList.toggle('mk-panel-izquierda'), 'Pasar este panel al otro costado, por si tapa lo que queres marcar')
+  ui.lado.classList.add('mk-chico')
+  const botonesDeCab = crear('span', 'mk-cab-botones')
+  botonesDeCab.append(ui.lado, ui.quitar)
+  cab.append(ui.tipo, botonesDeCab)
   ui.nombre = crear('p', 'mk-nombre', 'Hace clic en algo de la pagina para seleccionarlo.')
   ui.controles = crear('div', 'mk-controles')
   ui.esconder = boton('Esconder', () => {
@@ -947,21 +987,25 @@ function montarPanel() {
   }, 'Poner una pieza nueva (titulo, texto, boton, campo, caja, imagen, tabla) junto a lo seleccionado')
   ui.controles.append(ui.esconder, ui.editar, ui.contenedor, ui.agregar)
   ui.paleta = montarPaleta()
-  ui.ayuda = crear('p', 'mk-ayuda', 'Arrastra lo seleccionado: sobre otra cosa cambia el orden, en un lugar vacio (o con Alt) lo corre libre. Agarra el borde derecho o el de abajo para el tamano. Doble clic sobre un texto para cambiarlo. Si se marco una parte y queres la tarjeta entera, "Lo que lo contiene". Supr esconde. Esc quita la seleccion.')
+  ui.ayuda = crear('p', 'mk-ayuda', 'Arrastralo para moverlo.\nTira del borde para cambiarle el tamano.\nDoble clic en un texto para cambiarlo.\nLa tecla Supr lo esconde y Esc lo suelta.')
+  ui.ayuda.classList.add('mk-renglones')
   ui.estilos = montarEstilos()
   const lista = crear('div', 'mk-lista')
   lista.append(crear('h3', '', 'Cambios'))
   ui.lista = crear('ol')
-  ui.listaVacia = crear('p', 'mk-vacio', 'Todavia nada. Cuando termines, escribi "listo" en el chat de Claude.')
-  lista.append(ui.listaVacia, ui.lista)
+  ui.listaAntes = crear('p', 'mk-vacio')
+  ui.listaAntes.hidden = true
+  // Como se termina queda siempre a la vista: el paso final es escribir "listo", no un boton.
+  ui.listaVacia = crear('p', 'mk-vacio mk-final', 'Todavia nada. Cuando termines, escribi "listo" en el chat de Claude.')
+  lista.append(ui.listaAntes, ui.lista, ui.listaVacia)
   ui.dibujoPanel = montarDibujoPanel()
   panel.append(cab, ui.nombre, ui.controles, ui.paleta, ui.dibujoPanel, ui.estilos, ui.ayuda, lista)
+  ui.panel = panel
   document.body.append(panel)
 }
 
 function montarDibujoPanel() {
   const caja = crear('div', 'mk-dibujar')
-  caja.append(crear('h3', '', 'Dibujar'))
   const herramientas = crear('div', 'mk-herramientas')
   herramientas.setAttribute('role', 'group')
   herramientas.setAttribute('aria-label', 'Que dibujar')
@@ -1061,7 +1105,7 @@ function actualizarPaleta(el) {
     ? 'Aca no se puede poner nada. Proba con "Lo que lo contiene".'
     : estado.donde === 'dentro'
       ? `La pieza va adentro de ${nombre}, al final.`
-      : `La pieza va ${estado.donde === 'antes' ? 'antes' : 'despues'} de ${nombre}.`
+      : `La pieza va ${estado.donde === 'antes' ? 'antes' : 'despues'} de ${nombre}.`.replace(/\.{4}$/, '...')
 }
 
 function campo(etiqueta, entrada) {
@@ -1130,7 +1174,7 @@ function montarEstilos() {
     actualizarCaja()
   })
 
-  fila.append(campo('Texto', ui.color), campo('Fondo', ui.fondo), campo('Letra px', ui.letra), campo('Espacio px', ui.espacio))
+  fila.append(campo('Color de letra', ui.color), campo('Color de fondo', ui.fondo), campo('Tamano de letra', ui.letra), campo('Espacio alrededor', ui.espacio))
 
   ui.nota = crear('textarea')
   ui.nota.rows = 2
@@ -1172,10 +1216,12 @@ function estaEscondido(el) {
 function actualizarPanel() {
   const el = estado.seleccionado
   actualizarDibujoPanel()
+  // La ayuda de como mover y cambiar solo sirve con algo seleccionado, y se va cuando hace falta el lugar.
+  ui.ayuda.hidden = !el || !!estado.herramienta || estado.paleta
   if (!el) {
     ui.tipo.textContent = estado.herramienta ? 'Dibujar' : 'Nada seleccionado'
     ui.nombre.textContent = estado.herramienta
-      ? 'Dibuja encima de la pagina. Cada dibujo queda anotado como una intencion, atada a lo que tiene abajo.'
+      ? 'Dibuja encima de la pagina. Cada dibujo queda en la lista de cambios.'
       : !marcando()
       ? 'Estas usando la pagina: anda como siempre. Cuando quieras marcar algo, toca "Marcar" abajo.'
       : estado.comoEstaba
@@ -1207,13 +1253,17 @@ function actualizarPanel() {
 function actualizarLista() {
   const cambios = registro.lista()
   ui.lista.replaceChildren()
-  ui.listaVacia.hidden = cambios.length > 0
+  ui.listaVacia.textContent = (cambios.length ? '' : 'Todavia nada. ') + 'Cuando termines, escribi "listo" en el chat de Claude.'
   const ultimos = cambios.slice(-8)
-  for (const c of ultimos) {
+  const anteriores = cambios.length - ultimos.length
+  ui.listaAntes.hidden = anteriores === 0
+  ui.listaAntes.textContent = anteriores === 1 ? 'Y 1 cambio anterior.' : `Y ${anteriores} cambios anteriores.`
+  // El numero es el lugar en la lista: coincide con la cuenta de la barra aunque se haya deshecho algo.
+  ultimos.forEach((c, i) => {
     const li = crear('li', '', describir(c))
-    li.value = c.n
+    li.value = anteriores + i + 1
     ui.lista.append(li)
-  }
+  })
 }
 
 // ---------- interfaz: caja de seleccion ----------
@@ -1313,8 +1363,9 @@ function montarEventos() {
   document.addEventListener(
     'focusin',
     (e) => {
-      if (!marcando() || esDelMarcador(e.target) || e.target.isContentEditable) return
-      e.target.blur?.()
+      const objetivo = /** @type {HTMLElement} */ (e.target)
+      if (!marcando() || esDelMarcador(objetivo) || objetivo.isContentEditable) return
+      objetivo.blur?.()
     },
     true,
   )
@@ -1351,9 +1402,9 @@ function montarEventos() {
   document.addEventListener(
     'mouseover',
     (e) => {
-      if (esDelMarcador(e.target) || !marcando() || estado.comoEstaba || estado.herramienta) return
-      const el = elementoUtil(e.target)
       document.querySelectorAll('.mk-hover').forEach((h) => h.classList.remove('mk-hover'))
+      if (esDelMarcador(e.target) || !marcando() || estado.comoEstaba || estado.herramienta || arrastre?.activo) return
+      const el = elementoUtil(e.target)
       if (el && el !== estado.seleccionado) el.classList.add('mk-hover')
     },
     true,
@@ -1366,10 +1417,18 @@ function montarEventos() {
       } else if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault()
         terminarEdicion()
+      } else if (e.key === ' ' && estado.editando.el.tagName === 'BUTTON') {
+        // El navegador no escribe un espacio adentro de un boton (lo toma como apretarlo): se pone a mano.
+        e.preventDefault()
+        document.execCommand('insertText', false, ' ')
       }
       return
     }
-    if (esDelMarcador(e.target) && e.target.tagName !== 'BUTTON') return
+    if (esDelMarcador(e.target) && /** @type {HTMLElement} */ (e.target).tagName !== 'BUTTON') {
+      // Esc adentro de un campo del panel (la nota, un color) lo suelta, sin perder lo escrito.
+      if (e.key === 'Escape') /** @type {HTMLElement} */ (e.target).blur()
+      return
+    }
     // Usando la pagina, las teclas son de la pagina (escribir en un campo no esconde ni deshace nada).
     if (!marcando()) return
     // Marcando, la pagina no las recibe.

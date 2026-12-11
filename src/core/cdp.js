@@ -11,12 +11,21 @@ export function hostPermitido(host) {
   return typeof host === 'string' && HOSTS_PROPIOS.has(host)
 }
 
-/** La direccion donde el programa lista sus destinos. */
-export function urlDeLista(host, puerto) {
+function base(host, puerto) {
   if (!hostPermitido(host)) throw new Error(`Solo se habla con 127.0.0.1 o localhost, no con "${host}"`)
   const n = Number(puerto)
   if (!Number.isInteger(n) || n < 1024 || n > 65535) throw new Error(`El puerto "${puerto}" no sirve (de 1024 a 65535)`)
-  return `http://${host}:${n}/json`
+  return `http://${host}:${n}`
+}
+
+/** La direccion donde el programa lista sus destinos. */
+export function urlDeLista(host, puerto) {
+  return `${base(host, puerto)}/json`
+}
+
+/** La direccion donde el programa informa su conexion de navegador (para pedirle que se cierre). */
+export function urlDeVersion(host, puerto) {
+  return `${base(host, puerto)}/json/version`
 }
 
 /** Las paginas a las que se puede conectar, filtradas por titulo o direccion (parte del texto, sin mayusculas). */
@@ -124,4 +133,21 @@ export function juntarLecturas(lecturas) {
     .map((d) => `## ${d.titulo}\n\n${d.md.trim()}`)
     .join('\n\n')
   return { cambios: destinos.reduce((suma, d) => suma + d.cambios, 0), md, destinos }
+}
+
+const FIRMA_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+/** Por que no sirve el archivo pedido para la captura, o null si sirve: un .png de esta PC. */
+export function problemaDeArchivo(ruta) {
+  const texto = String(ruta ?? '')
+  if (!/\.png$/i.test(texto)) return 'captura pide --archivo con un nombre que termine en .png'
+  if (texto.includes('\u0000')) return 'ese nombre de archivo no sirve'
+  // Dos barras al principio es una carpeta de red: la captura no sale de esta PC.
+  if (/^[\\/]{2}/.test(texto)) return 'la captura se guarda en esta PC, no en una carpeta de red'
+  return null
+}
+
+/** true si los bytes empiezan como un PNG. */
+export function esPng(bytes) {
+  return bytes.length >= FIRMA_PNG.length && FIRMA_PNG.every((b, i) => bytes[i] === b)
 }

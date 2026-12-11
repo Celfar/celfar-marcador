@@ -14,6 +14,6 @@ const servidor = crearServidor({
 })
 
 servidor.listen(CONFIG.puerto, CONFIG.host, () => {
-  console.log(`Celfar Marcador en http://${CONFIG.host}:${CONFIG.puerto}/`)
-  console.log('Para abrir un sitio: /abrir?sitio=https://celfar.com.ar')
+  console.log(`Celfar Marcador en http://${CONFIG.hostControl}/`)
+  console.log(`Para abrir un sitio: http://${CONFIG.hostControl}/abrir?sitio=https://celfar.com.ar`)
 })

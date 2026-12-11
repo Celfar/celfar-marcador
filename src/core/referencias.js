@@ -58,6 +58,8 @@ const ORDINALES = ['primer', 'segund', 'tercer', 'cuart', 'quint', 'sext', 'sept
 
 export function ordinal(n, genero = 'm') {
   if (n < 1 || n > ORDINALES.length) return `numero ${n}`
+  // Va siempre antes del nombre, y ahi primero y tercero pierden la o: "primer bloque", "tercer parrafo".
+  if (genero !== 'f' && (n === 1 || n === 3)) return ORDINALES[n - 1]
   return ORDINALES[n - 1] + (genero === 'f' ? 'a' : 'o')
 }
 
@@ -118,12 +120,17 @@ function textoPorAtributo(el) {
 }
 
 // ---------- datos de la pantalla (paginas con ingreso) ----------
-// Una pantalla con ingreso muestra datos de personas: el registro no los copia (R28). De una celda
-// del cuerpo de una tabla o del valor de un campo se guarda el tipo y el lugar, no el texto. Los
-// botones, los titulos, las etiquetas y los encabezados de columna siguen con el suyo.
+// Una pantalla con ingreso muestra datos de personas: el registro no los copia (R28). La regla es al
+// reves de lo habitual: solo lleva texto lo que es de la interfaz (botones, rotulos de campo,
+// encabezados de columna, el menu, la cabecera, el pie y las piezas que agrego la persona). Todo lo demas
+// (celdas, parrafos, titulos, enlaces, el valor de un campo) se nombra por su tipo y su lugar.
 
 const CELDAS = new Set(['TD', 'TH'])
 const CAMPOS = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
+// Rotulos: su texto lo escribio quien hizo la pantalla.
+const ROTULOS = new Set(['LABEL', 'LEGEND', 'BUTTON'])
+// Adentro de estos el texto es de la interfaz (el menu, el pie), no un dato.
+const NAVEGACION = new Set(['NAV', 'HEADER', 'FOOTER'])
 
 function tieneAncestro(el, tag) {
   for (let a = el.parentElement; a; a = a.parentElement) if (etiqueta(a) === tag) return true
@@ -145,6 +152,36 @@ function esEncabezadoDeColumna(celda) {
 }
 
 /**
+ * El texto de un elemento. Si esta armado solo con partes (un boton con un titulo y una bajada, sin
+ * texto suelto entre ellas), las partes van separadas por un espacio: textContent las pega.
+ */
+function textoUnido(nodo) {
+  const hijos = Array.from(nodo.childNodes || [])
+  if (!hijos.length) return nodo.textContent || ''
+  const partes = hijos.filter((h) => h.nodeType === 1)
+  const hayTextoSuelto = hijos.some((h) => h.nodeType === 3 && /\S/.test(h.nodeValue ?? h.textContent ?? ''))
+  const separador = !hayTextoSuelto && partes.length > 1 ? ' ' : ''
+  return hijos.map((h) => (h.nodeType === 1 ? textoUnido(h) : h.nodeType === 3 ? (h.nodeValue ?? h.textContent ?? '') : '')).join(separador)
+}
+
+function tieneClase(el, clase) {
+  return atributo(el, 'class').split(/\s+/).includes(clase)
+}
+
+/** El elemento es de la interfaz: un boton, un rotulo, un encabezado de columna, algo del menu, o una pieza agregada. */
+function esDeLaInterfaz(el) {
+  if (tipoDe(el).tipo === 'boton') return true
+  for (let a = el; a && etiqueta(a) !== 'BODY'; a = a.parentElement) {
+    const tag = etiqueta(a)
+    if (ROTULOS.has(tag) || NAVEGACION.has(tag)) return true
+    if (CELDAS.has(tag)) return esEncabezadoDeColumna(a)
+    // Lo que agrego la persona con la paleta lo escribio ella: no es un dato de la pantalla.
+    if (tieneClase(a, 'mk-nuevo')) return true
+  }
+  return false
+}
+
+/**
  * Si el texto del elemento es un dato de la pantalla que no hay que copiar. Solo con
  * opciones.sinDatos: sin ella nada es un dato y todo se nombra como siempre.
  */
@@ -153,9 +190,15 @@ export function esDato(el, opciones = {}) {
   const tag = etiqueta(el)
   if (tag === 'INPUT') return !['submit', 'button', 'reset'].includes(atributo(el, 'type').toLowerCase())
   if (CAMPOS.has(tag)) return true
-  const celda = celdaDe(el)
-  if (!celda || esEncabezadoDeColumna(celda)) return false
-  return tipoDe(el).tipo !== 'boton'
+  return !esDeLaInterfaz(el)
+}
+
+/**
+ * Un texto de una pantalla con ingreso que se puede cambiar sin copiarlo: el registro guarda solo
+ * el texto nuevo, que lo escribe la persona. Una celda o un campo no: ahi hay un dato.
+ */
+export function esTextoDePantalla(el, opciones = {}) {
+  return esDato(el, opciones) && !CAMPOS.has(etiqueta(el)) && !celdaDe(el)
 }
 
 function filasDe(tabla) {
@@ -180,12 +223,23 @@ function lugarDeCelda(celda) {
   return `celda ${columna} de la fila ${numeroDeFila} de la tabla`
 }
 
+/** El texto de un rotulo sin lo que hay adentro de sus campos (las opciones de un selector son datos). */
+function textoSinCampos(el) {
+  let texto = ''
+  for (const h of el.childNodes || []) {
+    if (h.nodeType === 3) texto += ` ${h.nodeValue ?? h.textContent ?? ''}`
+    else if (h.nodeType === 1 && !CAMPOS.has(etiqueta(h)) && etiqueta(h) !== 'OPTION') texto += ` ${textoSinCampos(h)}`
+  }
+  return colapsar(texto)
+}
+
 /**
  * Texto con el que la persona reconoce al elemento: su texto visible si es corto, o el alt,
  * aria-label, title, placeholder o value. Vacio si no hay nada que sirva.
  */
 export function textoPropio(el, opciones = {}) {
   const tag = etiqueta(el)
+  if (tag === 'LABEL') return textoCorto(textoSinCampos(el), LARGO_TEXTO_PROPIO)
   const porAtributo = () => textoPorAtributo(el)
   if (esDato(el, opciones)) return CAMPOS.has(tag) ? porAtributo() : ''
   if (tag === 'IMG' || tag === 'SVG' || tag === 'PICTURE' || tag === 'VIDEO') return porAtributo()
@@ -195,7 +249,7 @@ export function textoPropio(el, opciones = {}) {
   }
   const { tipo } = tipoDe(el)
   if (CONTENEDORES.has(tipo)) return ''
-  const propio = colapsar(el.textContent)
+  const propio = colapsar(textoUnido(el))
   if (!propio) return porAtributo()
   // Un bloque con hijos de bloque adentro no se describe por su texto: es un contenedor.
   // La tarjeta es la excepcion: su titulo la nombra.
@@ -260,22 +314,23 @@ function encabezadoDe(el) {
  * Nombre de un contenedor (seccion, tarjeta, cabecera, pie, menu): por su titulo o aria-label;
  * si no, por su posicion entre los iguales y la seccion que lo contiene.
  */
-function nombreDeContenedor(el) {
+function nombreDeContenedor(el, opciones = {}) {
   const { tipo, genero } = tipoDe(el)
-  const propio = colapsar(atributo(el, 'aria-label')) || encabezadoDe(el)
+  // Con ingreso el titulo de adentro puede ser un dato (el nombre de un cliente): vale solo el aria-label.
+  const propio = colapsar(atributo(el, 'aria-label')) || (opciones.sinDatos && !esDeLaInterfaz(el) ? '' : encabezadoDe(el))
   if (propio) return `${tipo} ${textoCorto(propio, LARGO_SECCION)}`
   const { indice, total } = indiceEntreIguales(el)
   let base = total > 1 ? `${ordinal(indice, genero)} ${tipo}` : tipo
   if (total === 1 && el.id && tipo !== 'cabecera' && tipo !== 'pie') base = `${tipo} ${el.id}`
-  const seccion = seccionDe(el)
-  return seccion ? `${base} de ${articulo(seccion.nombre)}` : base
+  const seccion = seccionDe(el, opciones)
+  return seccion ? `${base} ${deArticulo(seccion.nombre)}` : base
 }
 
 /** La seccion que contiene al elemento, con su nombre. null si no hay (main y body no cuentan). */
-export function seccionDe(el) {
+export function seccionDe(el, opciones = {}) {
   let actual = el.parentElement
   while (actual && etiqueta(actual) !== 'BODY' && etiqueta(actual) !== 'HTML') {
-    if (SECCIONES.has(etiqueta(actual))) return { el: actual, nombre: nombreDeContenedor(actual) }
+    if (SECCIONES.has(etiqueta(actual))) return { el: actual, nombre: nombreDeContenedor(actual, opciones) }
     actual = actual.parentElement
   }
   return null
@@ -295,7 +350,8 @@ function datoIdentificador(el) {
 export function referencia(el, opciones = {}) {
   const ref = {}
   if (el.id) ref.id = el.id
-  else if (!esDato(el, opciones)) {
+  else if (!opciones.sinDatos) {
+    // Con ingreso no se copia ningun data-: ahi suele ir el dato de la fila (el cliente, el documento).
     const dato = datoIdentificador(el)
     if (dato) ref.data = dato
   }
@@ -310,7 +366,7 @@ export function referencia(el, opciones = {}) {
  */
 export function nombreLegible(el, opciones = {}) {
   const { tipo, genero } = tipoDe(el)
-  if (SECCIONES.has(etiqueta(el))) return nombreDeContenedor(el)
+  if (SECCIONES.has(etiqueta(el))) return nombreDeContenedor(el, opciones)
   if (CELDAS.has(etiqueta(el)) && esDato(el, opciones)) return lugarDeCelda(el)
   const texto = textoPropio(el, opciones)
   if (texto && !CONTENEDORES.has(tipo)) {
@@ -324,15 +380,16 @@ export function nombreLegible(el, opciones = {}) {
   const tagPadre = padre ? etiqueta(padre) : ''
   if (padre && tagPadre !== 'BODY' && tagPadre !== 'MAIN' && tagPadre !== 'HTML' && !SECCIONES.has(tagPadre)) {
     const nombrePadre = nombreLegible(padre, opciones)
-    if (nombrePadre && !nombrePadre.startsWith('bloque')) return `${base} de ${articulo(nombrePadre)}`
+    if (nombrePadre && !nombrePadre.startsWith('bloque')) return `${base} ${deArticulo(nombrePadre)}`
   }
-  const seccion = seccionDe(el)
-  if (seccion) return `${base} de ${articulo(seccion.nombre)}`
+  const seccion = seccionDe(el, opciones)
+  if (seccion) return `${base} ${deArticulo(seccion.nombre)}`
   return `${base} de la pagina`
 }
 
-function articulo(nombre) {
+/** "de la tabla", "del formulario Activar", "del septimo bloque": la preposicion con su articulo. */
+function deArticulo(nombre) {
   const primera = nombre.split(' ')[0]
   const femeninos = new Set(['seccion', 'tarjeta', 'cabecera', 'columna', 'lista', 'tabla', 'fila', 'celda', 'cita', 'figura', 'ventana', 'imagen', 'etiqueta', 'primera', 'segunda', 'tercera', 'cuarta', 'quinta', 'sexta', 'septima', 'octava', 'novena', 'decima'])
-  return (femeninos.has(primera) ? 'la ' : 'el ') + nombre
+  return (femeninos.has(primera) ? 'de la ' : 'del ') + nombre
 }

@@ -142,3 +142,42 @@ test('fraccionCubierta dice cuanto de la caja dibujada tapa un elemento',  () =>
   assert.equal(fraccionCubierta(boton, { x: 90, y: 30, ancho: 20, alto: 20 }), 0.25)
   assert.equal(fraccionCubierta(boton, { x: 5, y: 5, ancho: 0, alto: 10 }), 0)
 })
+
+test('anclar: sin ancho o sin alto (uno solo) tampoco da NaN', () => {
+  assert.deepEqual(anclar({ left: 0, top: 0, width: 0, height: 100 }, { x: 5, y: 5 }), { fx: 0, fy: 0 })
+  assert.deepEqual(anclar({ left: 0, top: 0, width: 100, height: 0 }, { x: 5, y: 5 }), { fx: 0, fy: 0 })
+})
+
+test('lugarEn: justo en un tercio o en dos tercios cuenta como el centro', () => {
+  assert.equal(lugarEn({ fx: 1 / 3, fy: 1 / 3 }), 'en el centro')
+  assert.equal(lugarEn({ fx: 2 / 3, fy: 2 / 3 }), 'en el centro')
+  assert.equal(lugarEn({ fx: 0.33, fy: 0.5 }), 'a la izquierda')
+  assert.equal(lugarEn({ fx: 0.67, fy: 0.5 }), 'a la derecha')
+})
+
+test('simplificar: el ultimo punto entra una sola vez, y la distancia se mide contra el ultimo guardado', () => {
+  const p = (x, y = 0) => ({ x, y })
+  // tres puntos lejos entre si: quedan los tres, sin repetir el ultimo
+  assert.deepEqual(simplificar([p(0), p(10), p(20)]), [p(0), p(10), p(20)])
+  // el del medio esta a 1 px del anterior: se saca, aunque sus coordenadas sean grandes
+  assert.deepEqual(simplificar([p(100), p(101), p(200)]), [p(100), p(200)])
+  // justo a la distancia minima se queda
+  assert.deepEqual(simplificar([p(0), p(4), p(10)]), [p(0), p(4), p(10)])
+  assert.deepEqual(simplificar([p(0), p(3.9), p(10)]), [p(0), p(10)])
+})
+
+test('fraccionCubierta: un elemento al costado de la caja, aunque coincida en altura, no cubre nada', () => {
+  const caja = { x: 100, y: 100, ancho: 100, alto: 100 }
+  assert.equal(fraccionCubierta({ left: 0, top: 100, width: 50, height: 100 }, caja), 0)
+  assert.equal(fraccionCubierta({ left: 100, top: 0, width: 100, height: 50 }, caja), 0)
+  assert.equal(fraccionCubierta({ left: 0, top: 0, width: 50, height: 50 }, caja), 0)
+  assert.equal(fraccionCubierta({ left: 100, top: 100, width: 50, height: 100 }, caja), 0.5)
+})
+
+test('una caja es "alrededor" solo si cubre 90 % o mas del ancho y tambien del alto', () => {
+  const caja = (ancho, alto) => describirDibujo('tabla', { forma: 'caja', lugar: 'en el centro', cubre: { ancho, alto }, nota: '' })
+  assert.equal(caja(90, 90), 'Caja alrededor de tabla')
+  assert.equal(caja(95, 50), 'Caja sobre una parte de tabla (en el centro)')
+  assert.equal(caja(50, 95), 'Caja sobre una parte de tabla (en el centro)')
+  assert.equal(caja(89, 100), 'Caja sobre una parte de tabla (en el centro)')
+})

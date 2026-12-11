@@ -14,6 +14,9 @@ import {
   esSitioLocal,
   cabecerasDeIda,
   cookiesDeVuelta,
+  politicaSinScripts,
+  esDireccionPrivada,
+  esHostPrivado,
 } from '../src/core/puente.js'
 
 const ctx = { esquema: 'https', host: 'celfar.com.ar', prefijoSitio: '/s', prefijoMarcador: '/_marcador', sitioOriginal: 'https://celfar.com.ar' }
@@ -48,7 +51,7 @@ test('reescribirUrl: las del sitio van al puente, las ajenas y las relativas que
   assert.equal(reescribirUrl('assets/x.png', ctx), 'assets/x.png')
   assert.equal(reescribirUrl('../x.png', ctx), '../x.png')
   assert.equal(reescribirUrl('#casos', ctx), '#casos')
-  assert.equal(reescribirUrl('mailto:hola@example.com', ctx), 'mailto:hola@example.com')
+  assert.equal(reescribirUrl('mailto:hola@celfar.com.ar', ctx), 'mailto:hola@celfar.com.ar')
   assert.equal(reescribirUrl('data:image/png;base64,AAA', ctx), 'data:image/png;base64,AAA')
 })
 
@@ -87,15 +90,17 @@ test('reescribirHtml quita la CSP, los scripts y los handlers, y carga el marcad
   assert.match(salida, /srcset="\/s\/https\/celfar\.com\.ar\/img\/a\.png 1x, \/s\/https\/celfar\.com\.ar\/img\/a@2x\.png 2x"/)
   assert.match(salida, /url\(\/s\/https\/celfar\.com\.ar\/img\/h\.webp\)/)
   assert.match(salida, /<meta name="marcador-sitio" content="https:\/\/celfar\.com\.ar"><link rel="stylesheet" href="\/_marcador\/marcador\.css">/)
-  assert.match(salida, /<script type="module" src="\/_marcador\/marcador\.js"><\/script><\/body>/)
+  // las marcas van primero que todo lo de la pagina (despues del doctype) y el marcador al final de todo
+  assert.match(salida, /^<!doctype html><meta name="marcador-sitio"/)
+  assert.match(salida, /<script type="module" src="\/_marcador\/marcador\.js"><\/script>$/)
 })
 
 test('reescribirHtml avisa al marcador si la pagina corre con scripts y con ingreso', () => {
   const html = '<html><head></head><body></body></html>'
   const solo = reescribirHtml(html, ctx)
-  assert.match(solo, /<meta name="marcador-scripts" content="0"><meta name="marcador-ingreso" content="0"><\/head>/)
+  assert.match(solo, /<meta name="marcador-scripts" content="0"><meta name="marcador-ingreso" content="0"><html>/)
   const todo = reescribirHtml(html, { ...ctx, conScripts: true, conIngreso: true })
-  assert.match(todo, /<meta name="marcador-scripts" content="1"><meta name="marcador-ingreso" content="1"><\/head>/)
+  assert.match(todo, /<meta name="marcador-scripts" content="1"><meta name="marcador-ingreso" content="1"><html>/)
 })
 
 test('reescribirHtml conserva los scripts del sitio si se pide', () => {
@@ -221,4 +226,67 @@ test('cookiesDeVuelta no deja que el sitio pise las cookies del puente', () => {
 test('cookiesDeVuelta con nada devuelve una lista vacia', () => {
   assert.deepEqual(cookiesDeVuelta(undefined, []), [])
   assert.deepEqual(cookiesDeVuelta(['', '=sin-nombre'], []), [])
+})
+
+test('la pagina no puede pisar las marcas del puente ni esconderlas', () => {
+  const ingreso = { ...ctx, conIngreso: true }
+  // trae sus propias marcas, antes del head y adentro
+  const propias = '<!DOCTYPE html><meta name="marcador-ingreso" content="0"><html><head><meta content="x" name=marcador-sitio><meta name=\'marcador-scripts\' content="1"></head><body></body></html>'
+  const salida = reescribirHtml(propias, ingreso)
+  assert.equal((salida.match(/name="?'?marcador-ingreso/g) || []).length, 1)
+  assert.equal((salida.match(/marcador-sitio/g) || []).length, 1)
+  assert.match(salida, /^<!DOCTYPE html><meta name="marcador-sitio" content="https:\/\/celfar\.com\.ar">/)
+  assert.match(salida, /<meta name="marcador-ingreso" content="1">/)
+  // un comentario abierto antes del head no se traga las marcas: van antes que el
+  const comentario = reescribirHtml('<!doctype html><!-- <head> --><html><head></head><body></body></html>', ingreso)
+  assert.ok(comentario.indexOf('marcador-ingreso') < comentario.indexOf('<!--'))
+  // sin doctype van al principio de todo
+  assert.match(reescribirHtml('<!-- hola --><p>x</p>', ingreso), /^<meta name="marcador-sitio"/)
+})
+
+test('el marcador se carga al final aunque la pagina tenga un cierre de body adentro de un comentario', () => {
+  const salida = reescribirHtml('<html><body><!-- </body> --><p>x</p></body></html>', ctx)
+  assert.match(salida, /<\/html><script type="module" src="\/_marcador\/marcador\.js"><\/script>$/)
+  assert.equal((salida.match(/marcador\.js/g) || []).length, 1)
+})
+
+test('cabecerasLimpias: de un sitio de afuera pasa solo la lista corta', () => {
+  const entradas = new Headers({
+    'content-type': 'text/html', 'content-language': 'es', 'content-disposition': 'inline', 'x-content-type-options': 'nosniff',
+    'www-authenticate': 'Basic', refresh: '0; url=https://x', 'access-control-allow-origin': '*', 'service-worker-allowed': '/', 'clear-site-data': '"*"', 'x-propia': '1',
+  })
+  assert.deepEqual(cabecerasLimpias(entradas), {
+    'cache-control': 'no-store', 'content-type': 'text/html', 'content-language': 'es', 'content-disposition': 'inline', 'x-content-type-options': 'nosniff',
+  })
+})
+
+test('cabecerasLimpias: de un sitio de la PC pasan las suyas menos las que bloquean o confunden', () => {
+  const entradas = new Headers({
+    'content-type': 'application/json', 'x-total': '42', 'retry-after': '5',
+    'www-authenticate': 'Basic', refresh: '0; url=https://x', 'service-worker-allowed': '/', 'clear-site-data': '"*"', 'content-security-policy': "default-src 'none'", 'set-cookie': 'a=b', 'access-control-allow-origin': '*',
+  })
+  assert.deepEqual(cabecerasLimpias(entradas, { local: true }), { 'cache-control': 'no-store', 'content-type': 'application/json', 'x-total': '42', 'retry-after': '5' })
+})
+
+test('la politica sin scripts solo deja correr lo que sale de la carpeta del marcador', () => {
+  assert.equal(politicaSinScripts('127.0.0.1:8900'), "script-src http://127.0.0.1:8900/_marcador/; object-src 'none'; base-uri 'none'")
+  assert.equal(politicaSinScripts('localhost:8900', '/_m'), "script-src http://localhost:8900/_m/; object-src 'none'; base-uri 'none'")
+})
+
+test('esDireccionPrivada reconoce la propia PC y las redes privadas, en v4 y en v6', () => {
+  for (const ip of ['127.0.0.1', '127.9.9.9', '10.0.0.1', '10.255.255.255', '172.16.0.1', '172.31.255.255', '192.168.0.1', '169.254.169.254', '0.0.0.0', '100.64.0.1', '100.127.255.255', '::1', '::', 'fc00::1', 'fd12:3456::1', 'fe80::1', 'febf::1', '::ffff:127.0.0.1', '::ffff:192.168.1.1', '[::1]']) {
+    assert.equal(esDireccionPrivada(ip), true, ip)
+  }
+  for (const ip of ['93.184.216.34', '8.8.8.8', '172.15.255.255', '172.32.0.1', '192.167.1.1', '169.253.1.1', '169.255.1.1', '100.63.255.255', '100.128.0.1', '11.0.0.1', '126.255.255.255', '128.0.0.1', '1.1.1.1', '2606:4700::1111', 'fec0::1', 'fe7f::1', '::ffff:8.8.8.8', '', 'celfar.com.ar']) {
+    assert.equal(esDireccionPrivada(ip), false, ip)
+  }
+})
+
+test('esHostPrivado mira el nombre con o sin puerto', () => {
+  for (const host of ['localhost', 'localhost:8788', 'LOCALHOST:9333', 'algo.localhost', 'algo.localhost:3000', '127.0.0.1:9333', '192.168.0.1', '[::1]:9333', '[fd00::1]', '']) {
+    assert.equal(esHostPrivado(host), true, host)
+  }
+  for (const host of ['celfar.com.ar', 'celfar.com.ar:443', 'localhost.evil.example', 'milocalhost', '93.184.216.34:80', '[2606:4700::1111]:443']) {
+    assert.equal(esHostPrivado(host), false, host)
+  }
 })

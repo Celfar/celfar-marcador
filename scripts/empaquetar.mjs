@@ -78,7 +78,13 @@ export function empaquetar(raiz) {
     "'use strict'",
     'if (window.__marcador) return',
     `window.__marcadorCss = ${JSON.stringify(css)}`,
+    // Si algo falla a mitad de camino no queda un marcador a medias: se puede volver a inyectar.
+    'try {',
     cuerpo,
+    '} catch (error) {',
+    '  delete window.__marcador',
+    '  throw error',
+    '}',
     '})()',
     '',
   ].join('\n')

@@ -1,7 +1,7 @@
 // Registro de cambios: la lista ordenada de lo que la persona marco, con deshacer, y su salida en
 // JSON (para Claude) y en Markdown (para la persona). Puro: no sabe de DOM ni de archivos.
 
-import { cita } from './texto.js'
+import { cita, unaLinea } from './texto.js'
 import { describirDibujo } from './dibujo.js'
 
 const VERSION = 1
@@ -69,6 +69,8 @@ export function describir(cambio) {
     case 'dibujo':
       return describirDibujo(nombre, despues)
     case 'texto':
+      // En una pantalla con ingreso el texto de antes no se copia (R28): se dice solo el nuevo.
+      if (antes == null) return `Texto de ${nombre}: cambiar a ${cita(despues)}`
       return `Texto de ${nombre}: ${cita(antes)} a ${cita(despues)}`
     case 'esconder':
       return despues ? `Esconder ${nombre}` : `Mostrar ${nombre}`
@@ -176,10 +178,11 @@ export function crearRegistro({ ahora = () => new Date().toISOString() } = {}) {
   }
 
   function aMarkdown(meta = {}) {
-    const sitio = String(meta.sitio || '').replace(/^https?:\/\//, '') || 'la pagina'
+    // El sitio y la pagina salen de la pagina marcada: van en una sola linea, sin renglones de mas.
+    const sitio = unaLinea(meta.sitio, 120).replace(/^https?:\/\//, '') || 'la pagina'
     const lineas = [`# Cambios marcados en ${sitio}`, '']
     const datos = []
-    if (meta.pagina) datos.push(`Pagina: ${meta.pagina}`)
+    if (meta.pagina) datos.push(`Pagina: ${unaLinea(meta.pagina)}`)
     datos.push(`Fecha: ${fechaLegible(meta.fecha || ahora())}`)
     if (meta.ventana?.ancho) datos.push(`Ventana: ${meta.ventana.ancho} px de ancho`)
     lineas.push(datos.join('. ') + '.', '')
@@ -190,7 +193,7 @@ export function crearRegistro({ ahora = () => new Date().toISOString() } = {}) {
     cambios.forEach((c, i) => {
       lineas.push(`${i + 1}. ${describir(c)}.`)
       const donde = dondeEsta(c.elemento?.referencia)
-      if (donde) lineas.push(`   Donde: ${donde}`)
+      if (donde) lineas.push(`   Donde: ${unaLinea(donde)}`)
     })
     lineas.push('')
     return lineas.join('\n')

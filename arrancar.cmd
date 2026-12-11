@@ -8,4 +8,4 @@ if errorlevel 1 (
 )
 start "Celfar Marcador" /min node "%~dp0src\index.js"
 timeout /t 1 >nul
-start "" http://127.0.0.1:8900/
+start "" http://localhost:8900/

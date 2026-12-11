@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {
   hostPermitido,
   urlDeLista,
+  urlDeVersion,
+  problemaDeArchivo,
+  esPng,
   elegirDestinos,
   urlSocketValida,
   crearSesion,
@@ -154,4 +157,73 @@ test('sin ningun destino marcado la lectura queda vacia', () => {
   const lectura = juntarLecturas([{ titulo: 'a', url: 'b', salida: null }])
   assert.equal(lectura.cambios, 0)
   assert.equal(lectura.md, '')
+})
+
+test('la direccion de la version del programa sigue las mismas reglas de host y puerto', () => {
+  assert.equal(urlDeVersion('127.0.0.1', 9333), 'http://127.0.0.1:9333/json/version')
+  assert.throws(() => urlDeVersion('example.com', 9333), /127\.0\.0\.1/)
+  assert.throws(() => urlDeVersion('127.0.0.1', 22), /puerto/)
+})
+
+test('los bordes del puerto: 1024 y 65535 sirven, 1023 y 65536 no', () => {
+  assert.equal(urlDeLista('127.0.0.1', 1024), 'http://127.0.0.1:1024/json')
+  assert.equal(urlDeLista('127.0.0.1', 65535), 'http://127.0.0.1:65535/json')
+  assert.throws(() => urlDeLista('127.0.0.1', 1023), /puerto/)
+  assert.throws(() => urlDeLista('127.0.0.1', 65536), /puerto/)
+  assert.throws(() => urlDeLista('127.0.0.1', 9333.5), /puerto/)
+})
+
+test('un mensaje que es json pero no un objeto (null, un numero) se ignora sin lanzar', async () => {
+  const { sesion, enviados } = sesionDePrueba()
+  const a = sesion.pedir('Runtime.evaluate')
+  assert.doesNotThrow(() => sesion.recibir('null'))
+  assert.doesNotThrow(() => sesion.recibir('5'))
+  assert.doesNotThrow(() => sesion.recibir('"texto"'))
+  assert.equal(sesion.pendientes(), 1)
+  sesion.recibir(JSON.stringify({ id: enviados[0].id, result: { ok: true } }))
+  assert.deepEqual(await a, { ok: true })
+})
+
+test('el error del destino sale con su mensaje, o entero si no trae mensaje', async () => {
+  const { sesion, enviados } = sesionDePrueba()
+  const a = sesion.pedir('A')
+  const b = sesion.pedir('B')
+  sesion.recibir(JSON.stringify({ id: enviados[0].id, error: { code: -1, message: 'No existe el nodo' } }))
+  sesion.recibir(JSON.stringify({ id: enviados[1].id, error: { code: -32601 } }))
+  await assert.rejects(a, { message: 'No existe el nodo' })
+  await assert.rejects(b, { message: '{"code":-32601}' })
+})
+
+test('una ventana con el marcador pero sin cambios no entra en el texto', () => {
+  const lectura = juntarLecturas([
+    { titulo: 'Con cambios', url: 'a', salida: { cambios: 1, md: '- uno', json: '{}', sitio: 's', pagina: 'p' } },
+    { titulo: 'Sin cambios', url: 'b', salida: { cambios: 0, md: 'Sin cambios marcados.', json: '{}', sitio: 's', pagina: 'p' } },
+  ])
+  assert.equal(lectura.cambios, 1)
+  assert.match(lectura.md, /## Con cambios/)
+  assert.doesNotMatch(lectura.md, /Sin cambios/)
+  assert.equal(lectura.destinos[1].marcador, true)
+})
+
+test('el archivo de la captura: un .png de esta PC, nunca una carpeta de red', () => {
+  assert.equal(problemaDeArchivo('pantalla.png'), null)
+  assert.equal(problemaDeArchivo('C:/trabajo/maquetas/01/pantalla.PNG'), null)
+  assert.equal(problemaDeArchivo('..\\maquetas\\x.png'), null)
+  assert.match(problemaDeArchivo(undefined), /\.png/)
+  assert.match(problemaDeArchivo('pantalla.txt'), /\.png/)
+  assert.match(problemaDeArchivo('pantalla.png.exe'), /\.png/)
+  assert.match(problemaDeArchivo('\\\\servidor\\carpeta\\x.png'), /red/)
+  assert.match(problemaDeArchivo('//servidor/carpeta/x.png'), /red/)
+  assert.match(problemaDeArchivo('\\\\?\\UNC\\servidor\\x.png'), /red/)
+  assert.match(problemaDeArchivo('x\u0000.png'), /nombre/)
+})
+
+test('esPng mira la firma de los primeros bytes', () => {
+  const firma = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  assert.equal(esPng(Uint8Array.from([...firma, 1, 2, 3])), true)
+  assert.equal(esPng(Uint8Array.from(firma)), true)
+  assert.equal(esPng(Uint8Array.from(firma.slice(0, 7))), false)
+  assert.equal(esPng(Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0b])), false)
+  assert.equal(esPng(new TextEncoder().encode('<html>hola</html>')), false)
+  assert.equal(esPng(new Uint8Array(0)), false)
 })
