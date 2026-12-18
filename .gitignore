@@ -4,3 +4,8 @@ node_modules/
 .env
 *.log
 /interno/
+/.impeccable/
+.env.local
+.dev.vars
+*.pem
+*.key

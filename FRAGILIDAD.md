@@ -22,6 +22,26 @@ Es el unico archivo sin tests propios: se prueba en el navegador. Lo que se romp
 - **Partirlo** es deuda anotada: por responsabilidad saldrian `seleccion`, `arrastre`, `piezas`,
   `dibujo` y `panel`. Hoy no se parte porque el empaquetado lo junta igual y no hay tests del DOM.
 
+### La interfaz vive en una raiz cerrada (auditoria 2026-12-18)
+
+- **Todo lo que se dibuja se cuelga de `marco`**, nunca de `document.body`. Un boton colgado del
+  cuerpo vuelve a quedar al alcance de los scripts y los estilos de la pagina.
+- **Los estados van con `claseDeEstado`**, que los anota en `marco` (para la barra y el panel) y en
+  el cuerpo (para los resaltados). Con `body.classList` a secas, la barra arriba o el panel a la
+  izquierda dejan de moverse.
+- **Desde afuera de la raiz, lo de adentro se ve como el anfitrion.** En los avisos del documento
+  `e.target` es `anfitrion`; el campo con el foco se le pide a `raiz.activeElement`. `esDelMarcador`
+  depende de eso.
+- **`isTrusted` en todo lo que actua.** Un aviso nuevo que elija, edite, esconda o mande tiene que
+  mirarlo. Bloquear (`preventDefault`) se puede hacer con cualquier evento.
+- **Se usa `doc`, no `document`.** `document.body` o `document.querySelector` los puede tapar la
+  pagina con un `name=`.
+- **Los tests llegan a la interfaz por `window.__marcador.interfaz`**, que existe solo si quien
+  inyecta pide `pruebas`, y aprietan los botones con el mouse de verdad (`Input.dispatchMouseEvent`):
+  un `.click()` no aprieta nada.
+- **Un `.mk-` nuevo en el CSS**: si es de la interfaz, el selector no puede empezar por `body`
+  (adentro de la raiz no hay cuerpo); si es un resaltado de la pagina, no puede depender de `#mk-marco`.
+
 ## 2. Que es un dato (`src/core/referencias.js`)
 
 `esDato` y `esDeLaInterfaz` deciden que texto puede salir de una pantalla con ingreso. La regla es
@@ -46,6 +66,15 @@ bloque, subtitulo, enlace, foto, tarjeta, rotulo con selector). Un caso nuevo ll
 - **Redirecciones.** Solo `esPublico` puede sumar un origen a `abierto.origenes`.
 - **Cabeceras.** De afuera pasa una lista corta (`CABECERAS_DE_AFUERA`). Si un sitio de afuera "no
   anda" por una cabecera que falta, se agrega esa sola, nunca se vuelve a "todas menos algunas".
+- **La politica sin scripts va en toda respuesta**, no solo en las paginas. Si un sitio de afuera
+  "no muestra" un recurso por `nosniff` o por `sandbox`, no se saca la cabecera: se mira que tipo
+  manda el sitio.
+- **La llave de `/abrir`** existe solo con el comando. Sacarla vuelve a dejar que un enlace de afuera
+  abra una pagina con scripts y con la clave de escritura.
+- **`soloLeer`** lo prende `abrirMarcado` en el modo navegador y lo apaga si termina usando el
+  puente. Va despues de la ruta de cambios en `manejar`: mas arriba, `marcador changes` deja de andar.
+- **`escuchar`** devuelve `servidor.address().port`. Con el puerto pedido, el comando anuncia la
+  direccion de otro programa.
 
 ## 4. El filtro de scripts por expresiones regulares (`src/core/puente.js`)
 

@@ -104,6 +104,16 @@ celfar-marcador/
   almacenamiento), en los dos origenes.
 - Un pedido para instalar un service worker se rechaza.
 - El puente nunca escribe en disco.
+- Sin scripts, TODA respuesta del sitio lleva una politica que no deja correr nada
+  (`POLITICA_DE_RECURSO`, con `sandbox`) y `nosniff`; lo que viene sin tipo sale como bytes. Un SVG
+  o un XML abiertos en un marco son documentos del mismo origen que la copia.
+- Con el comando escuchando, `/abrir` pide la llave de la sesion (la traen la direccion que arma el
+  comando y el formulario del inicio). El puente suelto (`npm start`) no usa llave: ahi no hay
+  nada que escribir.
+- La clave con la que el marcador entrega los cambios cambia en cada `/abrir`.
+- Con `soloLeer` (el modo navegador) el puente no sirve paginas ni recibe cambios: solo los entrega.
+- Si el puerto pedido esta ocupado se prueba el siguiente, y se anuncia el puerto en el que quedo
+  escuchando de verdad (`servidor.address().port`).
 
 ## Reglas del marcador
 
@@ -116,8 +126,20 @@ celfar-marcador/
 - Todo lo que viene de la pagina entra al texto en una sola linea y con tope.
 - Las marcas del puente (`<meta name="marcador-...">`) van primero en el documento y las de la
   pagina se sacan; el marcador se carga al final.
-- Todo lo que el marcador agrega al DOM lleva prefijo `mk-` y z-index maximo. Los estilos se
-  aplican con una hoja construida por script cuando se inyecta en un programa.
+- La interfaz (barra, panel, caja de seleccion, guia y dibujos) vive adentro de una raiz cerrada,
+  colgada de un anfitrion en la raiz del documento con su posicion fijada con `!important`. La
+  pagina no la encuentra con sus scripts ni la mueve con sus estilos. En la pagina quedan solo las
+  clases `mk-` de los resaltados y las del cuerpo.
+- La hoja de estilos se usa dos veces: en el documento y adentro de la raiz. Inyectado, es una hoja
+  construida por script (una CSP sin estilos en linea no la frena); por el puente, un `<link>`.
+- El marcador actua solo con eventos de la persona (`isTrusted`): un clic o una tecla fabricados
+  por un script no eligen, no editan, no esconden y no aprietan ningun boton.
+- Lo que deja quien inyecta (`__marcadorConfig`, `__marcadorCss`, `__marcadorAlCambiar`) vale solo
+  si es una propiedad de la ventana y del tipo esperado: un elemento de la pagina con ese id no
+  cuenta. Con configuracion, el sitio, el idioma y el modo con ingreso salen de ahi y no de las
+  marcas del HTML. El documento se lee por su prototipo (`doc`), para que un `name=` de la pagina
+  no tape `body` o `querySelector`.
+- El marcador se monta en la pagina, no en sus marcos.
 
 ## Reglas de lo marcado (el cuaderno)
 
@@ -126,6 +148,10 @@ celfar-marcador/
 - "Send to agent" cierra una tanda: el comando la guarda, la lista del marcador empieza de nuevo y lo
   marcado queda a la vista en la pagina. Lo que se marque despues va a la tanda siguiente.
 - Lo marcado vive en la memoria del comando y se va cuando se cierra. Nada se escribe en disco.
+- Cada documento avisa con su numero (`doc`): su lista reemplaza a la suya y a ninguna otra. Otra
+  pestana, un marco o una recarga no repiten ni pisan lo que marco otro documento.
+- Lo que entra al cuaderno pasa por `leerAviso`: forma, topes (tambien de cantidad de cambios) y sin
+  caracteres de control, de direccion ni invisibles (`sinRaros`).
 - `marcador changes` (y `GET /_marcador/cambios`) lo lee solo quien no es una pagina web: el pedido
   no puede traer `Sec-Fetch-Site` de una pagina, y va por el nombre `localhost`.
 - Lo que lee el agente lleva siempre arriba el encabezado fijo que dice que los textos de la pagina
@@ -146,6 +172,8 @@ celfar-marcador/
 - Que una herramienta no pudo (no hay pagina abierta, la direccion no sirve) es un resultado con
   `isError`, en palabras, para que el agente lo lea. Un pedido mal formado es un error del protocolo.
 - Cuando el cliente cierra la entrada se cierra lo abierto (navegador, puente) y el proceso termina.
+- `open_page` se atiende de a uno (`abrirEnTurno`): varios pedidos juntos no dejan navegadores ni
+  puentes sin dueno. La direccion tiene tope de largo y va en un solo renglon.
 
 ## Reglas del modo navegador
 
@@ -154,7 +182,8 @@ celfar-marcador/
 - El navegador se lanza con un perfil nuevo en la carpeta temporal y con el puerto de depuracion
   que el mismo elige (queda escrito en el perfil). El comando solo habla con 127.0.0.1.
 - El marcador corre en un mundo aislado (`marcador`): los scripts de la pagina comparten el
-  documento pero no ven `window.__marcador` ni la funcion de aviso.
+  documento pero no ven `window.__marcador` ni la funcion de aviso. El mundo aislado protege el
+  codigo; la raiz cerrada y `isTrusted` protegen la interfaz, que esta en el documento compartido.
 - La pagina avisa cada cambio por una funcion que existe solo en ese mundo. Lo que llega se revisa
   (`leerAviso`) y se guarda en el cuaderno; una recarga o ir a otra pagina no pierde lo marcado.
 - Sin `--private` el marcador copia los textos de la pagina a la lista (sirven para encontrar el
