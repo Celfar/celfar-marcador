@@ -53,8 +53,11 @@ export function urlSocketValida(url, puerto) {
 /**
  * Una sesion sobre un socket. enviar(texto) manda un mensaje; recibir(texto) se llama con cada mensaje que llega.
  * pedir() devuelve una promesa que se resuelve con la respuesta que tiene el mismo numero.
+ * alEvento({ method, params }) recibe lo que el programa avisa sin que se lo pidan.
+ * @param {(texto: string) => void} enviar
+ * @param {{ esperaMs?: number, alEvento?: (evento: { method: string, params: any }) => void, alCerrar?: () => void }} [opciones]
  */
-export function crearSesion(enviar, { esperaMs = ESPERA_POR_DEFECTO_MS } = {}) {
+export function crearSesion(enviar, { esperaMs = ESPERA_POR_DEFECTO_MS, alEvento } = {}) {
   const esperando = new Map()
   let siguiente = 0
   let roto = null
@@ -85,7 +88,17 @@ export function crearSesion(enviar, { esperaMs = ESPERA_POR_DEFECTO_MS } = {}) {
     } catch {
       return
     }
-    if (!mensaje || typeof mensaje !== 'object' || Array.isArray(mensaje) || !esperando.has(mensaje.id)) return
+    if (!mensaje || typeof mensaje !== 'object' || Array.isArray(mensaje)) return
+    if (mensaje.id === undefined && typeof mensaje.method === 'string') {
+      // Un aviso del programa. Si quien escucha falla, la sesion sigue: es un problema de el.
+      try {
+        alEvento?.({ method: mensaje.method, params: mensaje.params ?? {} })
+      } catch {
+        // nada: el aviso se pierde y la sesion sigue
+      }
+      return
+    }
+    if (!esperando.has(mensaje.id)) return
     const { resolver, rechazar, reloj } = esperando.get(mensaje.id)
     clearTimeout(reloj)
     esperando.delete(mensaje.id)

@@ -1311,6 +1311,30 @@ function actualizarTodo() {
   actualizarPanel()
   actualizarLista()
   actualizarCaja()
+  avisarCambios()
+}
+
+// Quien mete el marcador en la pagina (el comando, en el modo navegador) puede dejar en
+// window.__marcadorAlCambiar una funcion para enterarse de cada cambio. Recibe lo mismo que
+// exportar(), sin cerrar el dibujo que se este haciendo.
+let ultimoAviso = ''
+
+function avisarCambios() {
+  const avisar = ventana.__marcadorAlCambiar
+  if (typeof avisar !== 'function') return
+  const lista = registro.lista()
+  const ultimo = lista[lista.length - 1]
+  const firma = `${lista.length}|${ultimo?.n ?? ''}|${ultimo?.hora ?? ''}`
+  if (firma === ultimoAviso) return
+  ultimoAviso = firma
+  try {
+    const m = meta()
+    const entregado = avisar({ json: registro.aJson(m), md: registro.aMarkdown(m), cambios: lista.length, sitio, pagina: paginaOriginal })
+    // Lo que ya tiene el comando no se pierde al recargar: no hace falta el cartel de cambios sin guardar.
+    if (entregado === true) estado.guardado = true
+  } catch {
+    // el aviso es un extra: si falla, el marcador sigue andando
+  }
 }
 
 // ---------- eventos ----------

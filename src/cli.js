@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { CONFIG } from './config.js'
 import { crearServidor } from './net/servidor.js'
+import { abrirNavegador } from './net/navegador.js'
 import { ejecutar } from './escritorio.js'
 import { leerComando, idiomaPedido, versionDeNodeSirve, comandoParaAbrir, urlParaAbrir } from './core/cli.js'
 import { falla, mensajeDe } from './core/errores.js'
@@ -45,7 +46,40 @@ function abrirEnElNavegador(url) {
   }
 }
 
+/** Modo navegador: la pagina real en una ventana nueva, con el marcador puesto desde afuera. */
+async function abrirEnNavegador(pedido, t) {
+  const navegador = await abrirNavegador({
+    url: pedido.direccion,
+    raiz: RAIZ,
+    idioma: pedido.idioma,
+    privado: pedido.privado,
+    ejecutable: pedido.navegador,
+    // Sin ventana, para las pruebas y para una maquina sin pantalla.
+    sinVentana: process.env.MARCADOR_HEADLESS === '1',
+  })
+  console.log(t.listoNavegador(pedido.direccion))
+  const cerrar = () => { navegador.cerrar() }
+  process.once('SIGINT', cerrar)
+  process.once('SIGTERM', cerrar)
+  await navegador.termino
+  await navegador.cerrar()
+  console.log(t.cerrado)
+}
+
 async function abrir(pedido, t) {
+  if (!pedido.puente) {
+    try {
+      return await abrirEnNavegador(pedido, t)
+    } catch (error) {
+      // Sin Chrome, Edge ni Brave se sigue con el puente. Cualquier otra falla se muestra.
+      if (/** @type {any} */ (error)?.codigo !== 'sinNavegador') throw error
+      console.log(t.usoElPuente)
+    }
+  }
+  return abrirConPuente(pedido, t)
+}
+
+async function abrirConPuente(pedido, t) {
   // El puente necesita saber con que nombres lo van a llamar: se arma la configuracion antes de escuchar.
   /** @type {Record<string, any>} */
   const config = { ...CONFIG, idioma: pedido.idioma }

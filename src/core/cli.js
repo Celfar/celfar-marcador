@@ -85,6 +85,9 @@ export function leerComando(argv, entorno = {}) {
   let idioma = idiomaValido(entorno.MARCADOR_LANG)
   let puerto = null
   let abrirNavegador = true
+  let puente = false
+  let privado = false
+  let navegador = ''
   let direccion = null
   let tipo = null
   for (let i = 0; i < argv.length; i++) {
@@ -92,6 +95,9 @@ export function leerComando(argv, entorno = {}) {
     if (parte === '--help' || parte === '-h' || (parte === 'help' && !direccion)) tipo = tipo || 'ayuda'
     else if (parte === '--version' || parte === '-v') tipo = tipo || 'version'
     else if (parte === '--no-open') abrirNavegador = false
+    else if (parte === '--bridge') puente = true
+    else if (parte === '--private') privado = true
+    else if (parte === '--browser') navegador = valorDe(argv, i++)
     else if (parte === '--lang') idioma = idiomaValido(valorDe(argv, i++))
     else if (parte === '--port') {
       const valor = valorDe(argv, i++)
@@ -105,7 +111,8 @@ export function leerComando(argv, entorno = {}) {
   }
   if (tipo) return { tipo, idioma }
   if (!direccion) return { tipo: 'ayuda', idioma }
-  return { tipo: 'abrir', direccion, puerto, abrirNavegador, idioma }
+  // Sin abrir el navegador no hay pagina real que marcar: eso es siempre el puente.
+  return { tipo: 'abrir', direccion, puerto, abrirNavegador, puente: puente || !abrirNavegador, privado, navegador, idioma }
 }
 
 /** La direccion del puente que abre ese sitio. Un sitio de esta PC se abre con sus scripts, para poder entrar. */

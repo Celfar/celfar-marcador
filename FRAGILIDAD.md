@@ -90,7 +90,27 @@ Junta modulos sacandoles `import` y `export` con expresiones regulares. Se rompe
   por una linea de comandos (`cmd /c start`) corta la direccion en el primer `&`.
 - **Cerrar.** El test corta el proceso; el Ctrl+C de una consola de verdad no se probo.
 
-## 8. Lo que depende del entorno
+## 8. El modo navegador (`src/core/navegador.js`, `src/net/navegador.js`)
+
+- **El mundo aislado es la barrera.** El marcador y su aviso viven en el mundo `marcador`. Si
+  `Page.addScriptToEvaluateOnNewDocument` pierde su `worldName`, o el aviso se agrega sin
+  `executionContextName`, los scripts de la pagina pueden escribir la lista que lee el agente.
+  `test/navegador-real.test.js` lo comprueba con un script de la pagina.
+- **`leerAviso` no se saltea.** Todo lo que llega por el aviso pasa por ahi (forma y tope) antes de
+  entrar al cuaderno.
+- **El orden al conectar.** Primero `Runtime.enable` y el aviso, despues el script de cada pagina y
+  recien al final `Page.navigate`: si se navega antes, la primera pagina queda sin marcador.
+- **`contexto` sigue al documento.** Se actualiza con los avisos de contextos creados y destruidos;
+  `evaluar` devuelve `undefined` mientras la pagina nueva todavia no tiene marcador.
+- **Cortar el comando de golpe** (cerrar la consola, matar el proceso) no pasa por `cerrar()`: la
+  ventana del navegador queda abierta y el perfil temporal sin borrar. Con Ctrl+C o cerrando la
+  ventana se limpia todo.
+- **Una sola pestana.** El marcador va en la pestana que abrio el comando; una pestana nueva no lo
+  tiene. En una app de una sola pagina, ir a otra ruta no cambia la direccion anotada.
+- **El aviso corre en cada refresco de la interfaz** (`avisarCambios` en `actualizarTodo`): compara una
+  firma corta para no mandar dos veces lo mismo. Sacarla manda la lista entera en cada clic.
+
+## 9. Lo que depende del entorno
 
 - **Node 25 en Windows** se cae si se llama a `process.exit` con conexiones cerrandose: el comando
   de escritorio usa `process.exitCode`.

@@ -37,9 +37,12 @@ celfar-marcador/
       cdp.js                protocolo de depuracion: host permitido, ventanas, sesion, archivo de captura
       cli.js                que pide la linea de comandos: direccion, opciones, desktop, como abrir el navegador
       errores.js            errores con codigo; el texto de cada uno esta en idioma/
+      navegador.js          modo navegador: donde buscar Chrome, Edge o Brave, con que se lanza, que se evalua
+                            en cada pagina y el cuaderno de lo que la pagina avisa
     net/
       servidor.js           el puente: inicio, /abrir, archivos del marcador, proxy /s/..., modo con ingreso
       cdp-ws.js             WebSocket y pedidos al puerto de depuracion
+      navegador.js          lanza el navegador con perfil temporal, mete el marcador y sostiene la sesion
   marcador/                 cliente que se inyecta en la copia del sitio o en el programa
     marcador.js             barra, panel, seleccion, arrastre, piezas, dibujo; importa src/core
     marcador.css            estilos con prefijo mk-
@@ -63,9 +66,11 @@ celfar-marcador/
   `crearRegistro({ idioma })`) y sin el usa castellano. Ningun texto que lee la persona va suelto en
   otro modulo del nucleo. Cual va por defecto lo decide la capa de entrega.
 - **Secretos**: no hay. Sin cuentas, tokens ni `.env`.
-- **Variables de entorno**: una sola, `MARCADOR_LANG`. Con `es` el puente y el marcador hablan
-  castellano; sin ella o con otro valor, ingles. La lee `src/config.js` (y `src/escritorio.js` para
-  el programa de escritorio, donde tambien vale `--idioma es`).
+- **Variables de entorno**: tres, ninguna obligatoria. `MARCADOR_LANG`: con `es` el puente y el
+  marcador hablan castellano; sin ella o con otro valor, ingles (la leen `src/config.js`, el comando
+  y `src/escritorio.js`, donde tambien vale `--idioma es`). `MARCADOR_BROWSER`: la ruta del
+  navegador que abre el modo navegador, si no se quiere el que encuentra solo. `MARCADOR_HEADLESS`:
+  con `1` el navegador se abre sin ventana (para las pruebas y para una maquina sin pantalla).
 - **Datos generados**: ninguno en este repo. El registro vive en la pagina mientras se marca y
   Claude lo escribe en `maquetas/N/` del proyecto que se esta marcando.
 - **Un solo marcador**: el puente sirve `marcador/` y `src/core/` como modulos; para un programa
@@ -107,6 +112,20 @@ celfar-marcador/
   pagina se sacan; el marcador se carga al final.
 - Todo lo que el marcador agrega al DOM lleva prefijo `mk-` y z-index maximo. Los estilos se
   aplican con una hoja construida por script cuando se inyecta en un programa.
+
+## Reglas del modo navegador
+
+- Es el modo por defecto de `marcador <direccion>`. Sin Chrome, Edge ni Brave, o con `--bridge`, se
+  usa el puente.
+- El navegador se lanza con un perfil nuevo en la carpeta temporal y con el puerto de depuracion
+  que el mismo elige (queda escrito en el perfil). El comando solo habla con 127.0.0.1.
+- El marcador corre en un mundo aislado (`marcador`): los scripts de la pagina comparten el
+  documento pero no ven `window.__marcador` ni la funcion de aviso.
+- La pagina avisa cada cambio por una funcion que existe solo en ese mundo. Lo que llega se revisa
+  (`leerAviso`) y se guarda en el cuaderno; una recarga o ir a otra pagina no pierde lo marcado.
+- Sin `--private` el marcador copia los textos de la pagina a la lista (sirven para encontrar el
+  codigo). Con `--private` se nombra todo por tipo y lugar, como en una pantalla con ingreso.
+- Al cerrar la ventana, o con Ctrl+C, se cierra el navegador y se borra el perfil temporal.
 
 ## Reglas del comando de escritorio
 

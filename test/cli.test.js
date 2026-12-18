@@ -24,14 +24,28 @@ test('sin nada, o con help, muestra la ayuda; version con sus dos formas', () =>
 })
 
 test('una direccion abre esa pagina, con sus opciones en cualquier orden', () => {
-  assert.deepEqual(leerComando(['http://localhost:3000']), { tipo: 'abrir', direccion: 'http://localhost:3000', puerto: null, abrirNavegador: true, idioma: 'en' })
+  assert.deepEqual(leerComando(['http://localhost:3000']), { tipo: 'abrir', direccion: 'http://localhost:3000', puerto: null, abrirNavegador: true, puente: false, privado: false, navegador: '', idioma: 'en' })
   assert.deepEqual(leerComando(['--port', '9100', 'https://example.org/precios?a=1', '--lang', 'es', '--no-open']), {
     tipo: 'abrir',
     direccion: 'https://example.org/precios?a=1',
     puerto: 9100,
     abrirNavegador: false,
+    puente: true,
+    privado: false,
+    navegador: '',
     idioma: 'es',
   })
+})
+
+test('el modo: navegador por defecto, puente si se pide o si no se abre nada; privado y navegador a mano', () => {
+  assert.equal(leerComando(['example.org']).puente, false)
+  assert.equal(leerComando(['example.org', '--bridge']).puente, true)
+  assert.equal(leerComando(['example.org', '--no-open']).puente, true)
+  assert.equal(leerComando(['example.org', '--bridge']).abrirNavegador, true)
+  assert.equal(leerComando(['example.org', '--private']).privado, true)
+  assert.equal(leerComando(['example.org']).privado, false)
+  assert.equal(leerComando(['example.org', '--browser', 'C:\\otro\\chrome.exe']).navegador, 'C:\\otro\\chrome.exe')
+  assert.equal(codigoDe(() => leerComando(['example.org', '--browser'])), 'faltaValor')
 })
 
 test('el idioma sale de --lang, despues de MARCADOR_LANG, y si no es ingles', () => {

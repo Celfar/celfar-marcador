@@ -32,7 +32,12 @@ export async function pedirVersion(url) {
   return version
 }
 
-/** Abre un destino. Devuelve { pedir(metodo, parametros), cerrar() }. */
+/**
+ * Abre un destino. Devuelve { pedir(metodo, parametros), cerrar() }. opciones.alEvento recibe los
+ * avisos del programa y opciones.alCerrar se llama cuando la conexion se corta.
+ * @param {string} url
+ * @param {{ esperaMs?: number, alEvento?: (evento: { method: string, params: any }) => void, alCerrar?: () => void }} [opciones]
+ */
 export function conectarSocket(url, opciones) {
   return new Promise((resolver, rechazar) => {
     const ws = new WebSocket(url)
@@ -42,7 +47,10 @@ export function conectarSocket(url, opciones) {
       ws.close()
     }, ESPERA_CONEXION_MS)
     ws.onmessage = (evento) => sesion.recibir(String(evento.data))
-    ws.onclose = () => sesion.fallar(falla('conexionCerrada'))
+    ws.onclose = () => {
+      sesion.fallar(falla('conexionCerrada'))
+      opciones?.alCerrar?.()
+    }
     ws.onerror = () => {
       clearTimeout(reloj)
       rechazar(falla('noConecta', { url }))
