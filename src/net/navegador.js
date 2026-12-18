@@ -56,15 +56,19 @@ async function esperarPagina(puerto) {
   throw falla('navegadorNoArranco')
 }
 
-/** Borra la carpeta del perfil temporal. El navegador puede tardar un momento en soltarla. */
+/**
+ * Borra la carpeta del perfil temporal. Los procesos del navegador pueden tardar unos segundos en
+ * soltarla (mas con la maquina cargada): se insiste hasta unos 8 segundos antes de dejarla.
+ */
 async function borrarPerfil(perfil) {
-  for (let intento = 0; intento < 5; intento++) {
+  for (let intento = 0; intento < 25; intento++) {
     try {
       rmSync(perfil, { recursive: true, force: true })
-      return
+      if (!existsSync(perfil)) return
     } catch {
-      await pausa(300)
+      // todavia la tiene tomada: se espera y se prueba de nuevo
     }
+    await pausa(320)
   }
 }
 
@@ -75,9 +79,10 @@ async function borrarPerfil(perfil) {
  * - termino: promesa que se cumple cuando la persona cierra la ventana;
  * - cerrar(): cierra el navegador y borra el perfil temporal. Se puede llamar mas de una vez.
  * cuaderno: donde se guarda lo marcado; si no se pasa, se crea uno.
- * @param {{ url: string, raiz: string, idioma?: string, privado?: boolean, sinVentana?: boolean, ejecutable?: string, alCambiar?: (todo: any) => void, cuaderno?: any }} opciones
+ * pruebas: deja en el mundo del marcador (nunca en el de la pagina) por donde llegar a su interfaz.
+ * @param {{ url: string, raiz: string, idioma?: string, privado?: boolean, sinVentana?: boolean, ejecutable?: string, alCambiar?: (todo: any) => void, cuaderno?: any, pruebas?: boolean }} opciones
  */
-export async function abrirNavegador({ url, raiz, idioma = 'en', privado = false, sinVentana = false, ejecutable = '', alCambiar = () => {}, cuaderno = crearCuaderno() }) {
+export async function abrirNavegador({ url, raiz, idioma = 'en', privado = false, sinVentana = false, ejecutable = '', alCambiar = () => {}, cuaderno = crearCuaderno(), pruebas = false }) {
   const programa = buscarNavegador(ejecutable)
   if (!programa) throw falla('sinNavegador')
 
@@ -154,7 +159,7 @@ export async function abrirNavegador({ url, raiz, idioma = 'en', privado = false
     marco = (await sesion.pedir('Page.getFrameTree')).frameTree.frame.id
     await sesion.pedir('Runtime.enable')
     await sesion.pedir('Runtime.addBinding', { name: AVISO, executionContextName: MUNDO })
-    const config = { scripts: true, ingreso: privado, idioma: idioma === 'es' ? 'es' : 'en' }
+    const config = { scripts: true, ingreso: privado, idioma: idioma === 'es' ? 'es' : 'en', ...(pruebas ? { pruebas: true } : {}) }
     await sesion.pedir('Page.addScriptToEvaluateOnNewDocument', { source: expresionParaCadaPagina(config, empaquetar(raiz)), worldName: MUNDO })
     await sesion.pedir('Page.navigate', { url }, { esperaMs: ESPERA_PAGINA_MS }).catch((error) => {
       // Si la pagina tarda mas que eso, la ventana queda abierta igual: el marcador entra cuando cargue.

@@ -1,5 +1,10 @@
-/* Estilos del marcador que se inyectan en la copia del sitio. Todo con prefijo mk- para no chocar.
+/* Estilos del marcador. Esta hoja se usa dos veces: en el documento de la pagina (los resaltados
+   sobre sus elementos, .mk-hover, .mk-sel y las clases del cuerpo) y adentro de la raiz cerrada
+   donde vive la interfaz (#mk-marco con la barra, el panel, la caja y los dibujos). Los estados
+   (.mk-corrido, .mk-panel-izquierda, .mk-modo-original) van en el cuerpo y en #mk-marco.
    Letra del sistema, tres colores: tinta, papel y amarillo marcador; rosa para la seleccion. */
+#mk-marco { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #15161a; }
+#mk-marco[hidden] { display: none; }
 #mk-barra, #mk-panel, #mk-caja, #mk-guia {
   font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: #15161a;
@@ -8,6 +13,7 @@
   text-transform: none;
 }
 #mk-barra *, #mk-panel * { box-sizing: border-box; font: inherit; }
+#mk-caja * { box-sizing: border-box; }
 
 /* Que la barra no tape el final de la pagina. */
 body { padding-bottom: 60px !important; }
@@ -185,23 +191,20 @@ body.mk-arrastrando-cuerpo, body.mk-arrastrando-cuerpo * { cursor: grabbing !imp
   z-index: 2147482990;
   overflow: visible;
 }
-body.mk-modo-original #mk-dibujo { display: none; }
+.mk-modo-original #mk-dibujo { display: none; }
 #mk-panel .mk-dibujar { border-top: 1px solid #e3e0d8; padding-top: 8px; margin: 4px 0 8px; }
 #mk-panel .mk-dibujar h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6f78; }
 #mk-panel .mk-herramientas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 #mk-panel .mk-pendiente { margin-top: 6px; }
 #mk-panel .mk-pendiente .mk-controles { margin: 6px 0 0; }
 body.mk-dibujando, body.mk-dibujando * { cursor: crosshair !important; user-select: none !important; }
-body.mk-dibujando #mk-barra, body.mk-dibujando #mk-barra *, body.mk-dibujando #mk-panel, body.mk-dibujando #mk-panel * { cursor: default !important; }
-body.mk-dibujando #mk-barra button, body.mk-dibujando #mk-panel button { cursor: pointer !important; }
-body.mk-dibujando #mk-panel input { cursor: text !important; user-select: text !important; }
 
 /* La barra arriba (y el panel debajo de ella), cuando tapa algo de abajo de la pagina. */
-body.mk-corrido #mk-barra { top: 0; bottom: auto; border-top: 0; border-bottom: 3px solid #ffd23f; }
-body.mk-corrido #mk-panel { top: 64px; max-height: calc(100vh - 80px); }
+.mk-corrido #mk-barra { top: 0; bottom: auto; border-top: 0; border-bottom: 3px solid #ffd23f; }
+.mk-corrido #mk-panel { top: 64px; max-height: calc(100vh - 80px); }
 
 /* El panel al otro costado, cuando tapa lo que se quiere marcar. */
-body.mk-panel-izquierda #mk-panel { left: 16px; right: auto; }
+.mk-panel-izquierda #mk-panel { left: 16px; right: auto; }
 #mk-panel .mk-cab-botones { display: flex; gap: 6px; flex: none; }
 
 /* Ayuda en renglones cortos, y como se termina siempre a la vista. */

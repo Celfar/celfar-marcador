@@ -86,7 +86,7 @@ export function expresionParaCadaPagina(config, codigo) {
   return `(() => {
   if (window.top !== window) return
   const arrancar = () => {
-    if (window.__marcador) return
+    if (Object.prototype.hasOwnProperty.call(window, '__marcador') && window.__marcador) return
     window.__marcadorConfig = ${JSON.stringify(config)}
     window.__marcadorAlCambiar = (estado) => {
       if (typeof window[${JSON.stringify(AVISO)}] !== 'function') return false

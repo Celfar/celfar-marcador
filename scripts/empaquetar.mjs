@@ -76,7 +76,8 @@ export function empaquetar(raiz) {
     '// Generado por scripts/empaquetar.mjs. No se edita a mano.',
     '(() => {',
     "'use strict'",
-    'if (window.__marcador) return',
+    // Un elemento de la pagina con id="__marcador" no es el marcador: solo cuenta lo que se dejo en la ventana.
+    "if (Object.prototype.hasOwnProperty.call(window, '__marcador') && window.__marcador) return",
     `window.__marcadorCss = ${JSON.stringify(css)}`,
     // Si algo falla a mitad de camino no queda un marcador a medias: se puede volver a inyectar.
     'try {',

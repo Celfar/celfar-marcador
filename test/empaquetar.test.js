@@ -24,6 +24,11 @@ function comodin(nombre = 'comodin') {
       propios.set(clave, valor)
       return true
     },
+    // Lo que se le asigno es una propiedad propia (asi lo pregunta el cliente); lo demas, no.
+    getOwnPropertyDescriptor(_, clave) {
+      if (!propios.has(clave) || propios.get(clave) === undefined) return undefined
+      return { value: propios.get(clave), configurable: true, enumerable: true, writable: true }
+    },
     deleteProperty(_, clave) {
       // borrado queda como no definido (y no como otro comodin, que siempre es verdadero)
       propios.set(clave, undefined)
@@ -47,6 +52,9 @@ function entornoDe(config) {
   ventana.__marcadorConfig = config
   ventana.__marcador = undefined
   ventana.__marcadorCss = undefined
+  ventana.__marcadorAlCambiar = undefined
+  // El marcador se monta en la pagina, no en sus marcos.
+  ventana.top = ventana
   const documento = comodin('document')
   documento.querySelector = () => null
   documento.adoptedStyleSheets = []
@@ -130,5 +138,24 @@ test('si falla a mitad de camino no deja el marcador a medias: se puede volver a
   // una pagina que todavia no tiene cuerpo: montar la barra lanza
   contexto.document.body = null
   assert.throws(() => vm.runInContext(empaquetar(raiz), contexto))
+  assert.equal(ventana.__marcador, undefined)
+})
+
+test('regresion: un elemento de la pagina no pasa por configuracion del marcador', () => {
+  // <a id="__marcadorConfig"> aparece como window.__marcadorConfig: el marcador lo tomaba por su
+  // configuracion, dejaba de leer la marca de "con ingreso" y copiaba datos de personas a la lista.
+  const elemento = { [Symbol.toStringTag]: 'HTMLAnchorElement', sitio: 'https://inventado.example', pagina: 'https://inventado.example/x', ingreso: false }
+  const { contexto, ventana } = entornoDe(elemento)
+  vm.runInContext(empaquetar(raiz), contexto)
+  const salida = ventana.__marcador.exportar()
+  assert.equal(salida.sitio, 'file://')
+  assert.doesNotMatch(salida.pagina, /inventado/)
+})
+
+test('regresion: en un marco de la pagina el marcador no se monta', () => {
+  // Una copia que se enmarcaba a si misma cargaba otro marcador, que avisaba una lista vacia por su cuenta.
+  const { contexto, ventana } = entornoDe({ sitio: 'file:///programa', pagina: 'p', scripts: true, ingreso: false })
+  ventana.top = { otra: 'ventana' }
+  vm.runInContext(empaquetar(raiz), contexto)
   assert.equal(ventana.__marcador, undefined)
 })
