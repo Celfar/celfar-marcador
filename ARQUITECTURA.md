@@ -1,0 +1,140 @@
+# Arquitectura de Celfar Marcador
+
+Contrato de estructura de este proyecto. Se respeta hasta que se cambie a proposito.
+Molde: servidor Node con cliente en el mismo repo, achicado: no hay estado en disco ni persistencia.
+
+## Stack
+
+servidor-node. Node 22 o mas, sin dependencias para correr (`node:http`, `fetch`, `WebSocket`).
+Cliente en JavaScript del navegador como modulos ES. Corre solo en 127.0.0.1. Las unicas
+dependencias son de desarrollo (eslint y typescript, para la compuerta).
+
+## Arbol
+
+```
+celfar-marcador/
+  README.md                 como se usa
+  ARQUITECTURA.md           este archivo
+  interno/                  planes, auditoria completa y pruebas (fuera de este repo)
+  FRAGILIDAD.md             que se rompe facil y con que cambio
+  package.json              scripts start, escritorio, empaquetar, test, verificar
+  eslint.config.mjs, jsconfig.json   lint y tipos de la compuerta
+  arrancar.cmd              respaldo: arranca el puente y abre el navegador
+  src/
+    index.js                entry del puente: config -> servidor -> listen. Sin logica.
+    escritorio.js           entry del comando para programas de escritorio (listar, inyectar, leer, captura, cerrar)
+    config.js               unica configuracion del puente: nombres de host, puerto, prefijos, topes
+    core/                   nucleo puro, sin red ni DOM real; se prueba con node --test
+      puente.js             direcciones, reescritura de HTML y CSS, cabeceras, politica sin scripts, direcciones privadas
+      referencias.js        referencia estable y nombre legible de un elemento; que es un dato y que es de la interfaz
+      registro.js           lista de cambios, deshacer, salida JSON y MD
+      piezas.js             las piezas que se pueden agregar y donde
+      dibujo.js             geometria de los dibujos y como se cuentan en palabras
+      texto.js              citas y textos en una sola linea
+      cdp.js                protocolo de depuracion: host permitido, ventanas, sesion, archivo de captura
+    net/
+      servidor.js           el puente: inicio, /abrir, archivos del marcador, proxy /s/..., modo con ingreso
+      cdp-ws.js             WebSocket y pedidos al puerto de depuracion
+  marcador/                 cliente que se inyecta en la copia del sitio o en el programa
+    marcador.js             barra, panel, seleccion, arrastre, piezas, dibujo; importa src/core
+    marcador.css            estilos con prefijo mk-
+    inicio.html, inicio.css pagina de inicio y de avisos del puente
+  scripts/
+    empaquetar.mjs          junta marcador.js y el nucleo en un solo archivo para inyectar
+    verificar.mjs           la compuerta de calidad
+  test/                     node --test
+  dist/                     el archivo empaquetado (generado, fuera de git)
+```
+
+## Donde vive cada cosa
+
+- **Nucleo**: `src/core/`. No importa `http`, ni `fs`, ni el DOM. `referencias.js` recibe un nodo
+  con la forma minima (`tagName`, `id`, `getAttribute`, `parentElement`, `children`,
+  `childNodes`, `textContent`): corre igual sobre un elemento real y sobre uno de prueba.
+- **Capa de entrega**: `src/net/` (HTTP y WebSocket), `src/escritorio.js` (linea de comandos) y
+  `marcador/marcador.js` (DOM). Deciden a que funcion del nucleo llamar.
+- **Config**: `src/config.js`. Nada de eso suelto en otro archivo.
+- **Secretos**: no hay. Sin cuentas, tokens ni `.env`.
+- **Datos generados**: ninguno en este repo. El registro vive en la pagina mientras se marca y
+  Claude lo escribe en `maquetas/N/` del proyecto que se esta marcando.
+- **Un solo marcador**: el puente sirve `marcador/` y `src/core/` como modulos; para un programa
+  de escritorio `scripts/empaquetar.mjs` arma con esos mismos archivos un solo texto, en memoria.
+
+## Reglas del puente
+
+- Escucha solo en 127.0.0.1 y atiende con dos nombres, que el navegador trata como dos origenes:
+  - **control** (`localhost:8900`): el inicio, `/abrir` y el sitio de la PC abierto con ingreso;
+  - **contenido** (`127.0.0.1:8900`): las copias de sitios de afuera.
+  Lo que corre en una copia de afuera no puede leer ni manejar lo de control. Cualquier otro
+  nombre de host se rechaza.
+- Que sitio esta abierto, y si corre con scripts, vive en la memoria del puente. El puente no
+  deja cookies propias: una pagina no puede cambiarlo.
+- Solo se sirve el sitio que se abrio con `/abrir`, y a donde ese sitio redirige si es de internet.
+  Una redireccion a esta PC o a la red local no se sigue.
+- Al origen de control solo se entra escribiendo la direccion o desde sus propias paginas
+  (`Sec-Fetch-Site`). Un enlace o una redireccion desde otro sitio recibe 403.
+- A un sitio de afuera: solo GET y HEAD, sin cookies ni referer; de vuelta pasa una lista corta de
+  cabeceras. Sin scripts quiere decir sin scripts: ademas de sacarlos del HTML, la pagina sale con
+  una politica que solo deja correr la carpeta del marcador.
+- A un sitio de la PC (modo con ingreso): pasan los metodos, el cuerpo (con tope) y las cookies
+  del sitio. Un POST tiene que venir de la pagina del puente.
+- Al cambiar de sitio se limpia lo que guardo el anterior en el navegador (cookies y
+  almacenamiento), en los dos origenes.
+- Un pedido para instalar un service worker se rechaza.
+- El puente nunca escribe en disco.
+
+## Reglas del marcador
+
+- Los cambios se registran como intenciones ("mover X antes de Y", "correr X 120 px a la
+  derecha", "ancho 60 %"), con la referencia del elemento (id, ruta y texto corto).
+- En una pantalla con ingreso (`sinDatos`) solo lleva texto lo que es de la interfaz: botones,
+  rotulos de campo, encabezados de columna, el menu, la cabecera, el pie y las piezas agregadas.
+  Lo demas se nombra por tipo y lugar, no se copia ningun `data-`, el texto anterior de un cambio
+  no se guarda y la direccion va sin su busqueda.
+- Todo lo que viene de la pagina entra al texto en una sola linea y con tope.
+- Las marcas del puente (`<meta name="marcador-...">`) van primero en el documento y las de la
+  pagina se sacan; el marcador se carga al final.
+- Todo lo que el marcador agrega al DOM lleva prefijo `mk-` y z-index maximo. Los estilos se
+  aplican con una hoja construida por script cuando se inyecta en un programa.
+
+## Reglas del comando de escritorio
+
+- Solo `127.0.0.1` o `localhost`, y un puerto de 1024 a 65535: se revisa antes de tocar la red.
+- La conexion que informa el programa tiene que ser de la misma PC y del mismo puerto. No se
+  siguen redirecciones.
+- No abre puertos. No escribe nada salvo la captura pedida: un `.png` que no exista, en un disco
+  de la PC, y solo si lo que devuelve el programa es una imagen.
+- Antes de inyectar espera a que la ventana termine de cargar; si algo falla, no deja el marcador
+  a medias.
+- `cerrar` cierra el programa: no queda un puerto de depuracion abierto.
+
+## Backend
+
+No aplica: no hay API propia, base de datos ni integraciones. El puente es un proxy con una sola
+funcion de red (`fetch` con tiempo de espera, sin reintentos: si el sitio no responde se muestra
+el aviso). El log de consola anota "sitio no responde" o "respuesta cortada" con la direccion y
+el tipo de error, nunca datos de nadie.
+
+## Paquete legal
+
+- [x] 1. Terminos y condiciones: N/A, herramienta interna, sin publico ni usuarios externos.
+- [x] 2. Politica de privacidad: N/A, no guarda datos personales; corre en la PC de quien lo usa.
+- [x] 3. Politica de cookies: N/A, el puente no deja cookies propias.
+- [x] 4. Responsable / aviso legal: N/A, no se publica como servicio.
+- [x] 5. Terminos de compra: N/A, no vende.
+- [x] 6. Boton de arrepentimiento: N/A, no vende.
+- [x] 7. Canal de soporte: N/A, el usuario es el dueno de la herramienta.
+
+## Dependencias
+
+Para correr: ninguna. De desarrollo: `eslint`, `@eslint/js`, `globals`, `typescript`,
+`@types/node` (la compuerta). D5 del plan sigue en pie: el marcador anda sin `npm install`.
+
+## Checklist antes de cerrar un hito
+
+- [ ] `npm run verificar` en verde
+- [ ] Ningun archivo de codigo suelto en la raiz
+- [ ] Ningun secreto en el repo
+- [ ] Ningun parametro hardcodeado fuera de `src/config.js`
+- [ ] El nucleo se prueba sin levantar el servidor ni el navegador
+- [ ] Cambios en el puente o en `referencias.js`: releer `FRAGILIDAD.md`

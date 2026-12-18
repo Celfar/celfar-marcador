@@ -1,0 +1,40 @@
+{
+  "//": "Chequeo de tipos de JavaScript con tsc. rootDirs junta marcador/ y src/: el puente sirve src/core bajo /_marcador/core, y por eso el cliente importa './core/...'.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2023",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "noImplicitReturns": false,
+    "noFallthroughCasesInSwitch": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": [
+      "node"
+    ],
+    "maxNodeModuleJsDepth": 0,
+    "rootDirs": [
+      "marcador",
+      "src"
+    ]
+  },
+  "include": [
+    "src/**/*.js",
+    "marcador/**/*.js",
+    "scripts/**/*.mjs",
+    "test/**/*.js"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist"
+  ]
+}

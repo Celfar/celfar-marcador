@@ -8,9 +8,21 @@
     "start": "node src/index.js",
     "escritorio": "node src/escritorio.js",
     "empaquetar": "node scripts/empaquetar.mjs",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "verificar": "node scripts/verificar.mjs"
   },
   "engines": {
     "node": ">=22"
+  },
+  "calidad": {
+    "build": "empaquetar",
+    "minTests": 10
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.6",
+    "eslint": "10.14.0",
+    "globals": "17.14.0",
+    "typescript": "7.0.2"
   }
 }

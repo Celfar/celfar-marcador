@@ -1,0 +1,70 @@
+# Fragilidad de Celfar Marcador
+
+Que parte se rompe facil y con que cambio concreto. Al dia el 2026-12-10. Antes de tocar algo de
+esta lista, leer el renglon entero.
+
+## 1. `marcador/marcador.js` (unas 1.400 lineas, el archivo mas tocado)
+
+Es el unico archivo sin tests propios: se prueba en el navegador. Lo que se rompe sin aviso:
+
+- **Orden de los escuchas.** Los de `pointerdown`, `mousedown`, `click`, `focusin` y las teclas
+  van en fase de captura y preguntan por `marcando()`, `estado.herramienta` y `estado.editando`.
+  Agregar un escucha sin esas tres preguntas hace que una tecla le llegue a la pagina o que un
+  clic del modo "Usar la pagina" se lo quede el marcador.
+- **`esDelMarcador`.** Si se agrega un elemento propio al DOM y no se suma su id a ese selector,
+  el marcador se selecciona a si mismo.
+- **`calcularDestino`.** Decide si soltar algo cambia el orden o lo corre libre. Soltar en un
+  lugar vacio de una caja que ya contiene al elemento tiene que devolver `null` (correr libre).
+  Si vuelve a devolver un destino, mover "no hace nada" a la vista (paso el 2026-11-19).
+- **`registrar` y las acciones.** Cada cambio guarda su `deshacer` y su `rehacer`. Un cambio nuevo
+  que toque el estilo en linea tiene que guardar el valor anterior con su prioridad, o "Como
+  estaba" deja la pagina a medias.
+- **Partirlo** es deuda anotada: por responsabilidad saldrian `seleccion`, `arrastre`, `piezas`,
+  `dibujo` y `panel`. Hoy no se parte porque el empaquetado lo junta igual y no hay tests del DOM.
+
+## 2. Que es un dato (`src/core/referencias.js`)
+
+`esDato` y `esDeLaInterfaz` deciden que texto puede salir de una pantalla con ingreso. La regla es
+una lista cerrada de lo que SI lleva texto. Se rompe la privacidad si:
+
+- se agrega una etiqueta a `ROTULOS` o a `NAVEGACION` sin pensar si puede traer un nombre;
+- una funcion nueva lee `textContent`, `alt` o un `data-` sin pasar por `esDato`;
+- `nombreDeContenedor` vuelve a usar el titulo de adentro con `sinDatos`.
+
+Los tests de `test/referencias-datos.test.js` cubren los casos conocidos (celda, campo, parrafo,
+bloque, subtitulo, enlace, foto, tarjeta, rotulo con selector). Un caso nuevo lleva su test.
+
+## 3. El puente (`src/net/servidor.js`)
+
+- **Los dos origenes.** `hostControl` y `hostContenido` tienen que ser dos nombres distintos para
+  el navegador. Si se igualan, una copia de afuera con scripts vuelve a poder manejar el puente.
+- **`abierto` en memoria.** Es un solo sitio a la vez, para todas las pestanas. Abrir otro sitio
+  en otra pestana deja a la primera sin su sitio (da 403): es lo esperado.
+- **El orden en `manejar`.** Host, service worker, archivos del marcador, y recien despues la
+  separacion por origen y el control de `Sec-Fetch-Site`. Mover el control de origen debajo de
+  una ruta la deja sin proteccion.
+- **Redirecciones.** Solo `esPublico` puede sumar un origen a `abierto.origenes`.
+- **Cabeceras.** De afuera pasa una lista corta (`CABECERAS_DE_AFUERA`). Si un sitio de afuera "no
+  anda" por una cabecera que falta, se agrega esa sola, nunca se vuelve a "todas menos algunas".
+
+## 4. El filtro de scripts por expresiones regulares (`src/core/puente.js`)
+
+`SCRIPTS` y `HANDLERS` no son una barrera: se saltean con HTML mal formado. La barrera es la
+cabecera `Content-Security-Policy` que pone el servidor con los scripts apagados. No sacar esa
+cabecera pensando que el filtro alcanza.
+
+## 5. El empaquetado (`scripts/empaquetar.mjs`)
+
+Junta modulos sacandoles `import` y `export` con expresiones regulares. Se rompe con:
+
+- un `export { a, b }` o un `export default` (corta con error, no genera un archivo roto);
+- dos modulos con el mismo nombre de nivel superior (corta con error);
+- un `await` de nivel superior en un modulo (el paquete es una funcion comun).
+
+## 6. Lo que depende del entorno
+
+- **Node 25 en Windows** se cae si se llama a `process.exit` con conexiones cerrandose: el comando
+  de escritorio usa `process.exitCode`.
+- **El programa de escritorio recien abierto** tarda en cargar: `inyectar` espera hasta 6 segundos.
+- **`Clear-Site-Data`** depende del navegador: por eso al cambiar de sitio tambien se vencen a mano
+  las cookies que llegaron en el pedido.
