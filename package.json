@@ -4,6 +4,9 @@
   "private": true,
   "description": "Marcar cambios de pantalla arrastrando, para que Claude los implemente",
   "type": "module",
+  "bin": {
+    "marcador": "src/cli.js"
+  },
   "scripts": {
     "start": "node src/index.js",
     "escritorio": "node src/escritorio.js",

@@ -14,11 +14,12 @@ import {
   expresionDeInyeccion,
   valorDe,
   juntarLecturas,
-  problemaDeArchivo,
+  codigoDeArchivo,
   esPng,
 } from './core/cdp.js'
 import { pedirLista, pedirVersion, conectarSocket } from './net/cdp-ws.js'
 import { empaquetar } from '../scripts/empaquetar.mjs'
+import { falla } from './core/errores.js'
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const COMANDOS = ['listar', 'inyectar', 'leer', 'captura', 'cerrar']
@@ -42,13 +43,13 @@ const PAGINA_LISTA = `new Promise((ok) => {
 /** Separa el comando de las opciones "--nombre valor". */
 export function leerArgumentos(argv) {
   const [comando, ...resto] = argv
-  if (!COMANDOS.includes(comando)) throw new Error(`Comando "${comando ?? ''}" desconocido. Uso: ${COMANDOS.join(', ')}`)
+  if (!COMANDOS.includes(comando)) throw falla('comandoDesconocido', { comando, comandos: COMANDOS })
   const opciones = {}
   for (let i = 0; i < resto.length; i++) {
     const clave = resto[i]
-    if (!clave.startsWith('--')) throw new Error(`No entiendo "${clave}"`)
+    if (!clave.startsWith('--')) throw falla('noEntiendo', { clave })
     const valor = resto[i + 1]
-    if (valor === undefined || valor.startsWith('--')) throw new Error(`Falta el valor de ${clave}`)
+    if (valor === undefined || valor.startsWith('--')) throw falla('faltaValor', { clave })
     opciones[clave.slice(2)] = valor
     i++
   }
@@ -85,14 +86,14 @@ export async function ejecutar(argv, deps = DEPENDENCIAS) {
   // Antes de tocar la red: si el host o el puerto no sirven, no se sale a ningun lado.
   const lista = urlDeLista(host, puerto)
   if (comando === 'captura') {
-    const problema = problemaDeArchivo(opciones.archivo)
-    if (problema) throw new Error(problema)
+    const problema = codigoDeArchivo(opciones.archivo)
+    if (problema) throw falla(problema)
   }
 
   if (comando === 'cerrar') {
     // Cierra el programa que se abrio para marcar: no queda un puerto de depuracion abierto (D25).
     const version = await deps.pedirVersion(urlDeVersion(host, puerto))
-    if (!urlSocketValida(version.webSocketDebuggerUrl, puerto)) throw new Error(`El programa mando una conexion que no es de esta PC: ${version.webSocketDebuggerUrl}`)
+    if (!urlSocketValida(version.webSocketDebuggerUrl, puerto)) throw falla('conexionAjena', { url: version.webSocketDebuggerUrl })
     const conexion = await deps.conectarSocket(version.webSocketDebuggerUrl)
     try {
       await conexion.pedir('Browser.close')
@@ -110,22 +111,22 @@ export async function ejecutar(argv, deps = DEPENDENCIAS) {
   }
 
   const destinos = elegirDestinos(crudo, { titulo: opciones.titulo, url: opciones.url })
-  if (destinos.length === 0) throw new Error('No hay ninguna ventana con ese titulo o direccion. Probá con "listar".')
+  if (destinos.length === 0) throw falla('sinVentana')
   for (const d of destinos) {
-    if (!urlSocketValida(d.webSocketDebuggerUrl, puerto)) throw new Error(`El programa mando una conexion que no es de esta PC: ${d.webSocketDebuggerUrl}`)
+    if (!urlSocketValida(d.webSocketDebuggerUrl, puerto)) throw falla('conexionAjena', { url: d.webSocketDebuggerUrl })
   }
 
   if (comando === 'captura') {
-    if (destinos.length > 1) throw new Error(`Hay ${destinos.length} ventanas; elegí una con --titulo`)
+    if (destinos.length > 1) throw falla('variasVentanas', { cuantas: destinos.length })
     const conexion = await deps.conectarSocket(destinos[0].webSocketDebuggerUrl)
     try {
       const { data } = await conexion.pedir('Page.captureScreenshot', { format: 'png' })
       const bytes = Buffer.from(String(data ?? ''), 'base64')
-      if (!esPng(bytes)) throw new Error('El programa no devolvio una imagen: no se guardo nada.')
+      if (!esPng(bytes)) throw falla('noEsImagen')
       try {
         deps.escribirArchivo(opciones.archivo, bytes)
       } catch (error) {
-        if (error?.code === 'EEXIST') throw new Error(`${opciones.archivo} ya existe. Elegi otro nombre: la captura no pisa archivos.`, { cause: error })
+        if (error?.code === 'EEXIST') throw falla('yaExiste', { archivo: opciones.archivo }, { cause: error })
         throw error
       }
     } finally {
@@ -141,7 +142,7 @@ export async function ejecutar(argv, deps = DEPENDENCIAS) {
     try {
       if (comando === 'inyectar') {
         const lista = valorDe(await conexion.pedir('Runtime.evaluate', { expression: PAGINA_LISTA, returnByValue: true, awaitPromise: true }))
-        if (!lista) throw new Error(`La ventana "${d.title || d.url}" no termino de cargar. Proba de nuevo en unos segundos.`)
+        if (!lista) throw falla('noTerminoDeCargar', { ventana: d.title || d.url })
         // El marcador sale en ingles salvo que se pida castellano con --idioma es o MARCADOR_LANG=es.
         const idioma = (opciones.idioma ?? process.env.MARCADOR_LANG) === 'es' ? 'es' : 'en'
         const config = { sitio: sitioDe(d.url), pagina: d.url, scripts: true, ingreso: opciones.ingreso !== 'no', idioma }

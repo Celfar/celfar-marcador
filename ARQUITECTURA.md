@@ -17,11 +17,12 @@ celfar-marcador/
   ARQUITECTURA.md           este archivo
   interno/                  planes, auditoria completa y pruebas (fuera de este repo)
   FRAGILIDAD.md             que se rompe facil y con que cambio
-  package.json              scripts start, escritorio, empaquetar, test, verificar
+  package.json              el comando `marcador` (bin) y los scripts start, escritorio, empaquetar, test, verificar
   eslint.config.mjs, jsconfig.json   lint y tipos de la compuerta
   arrancar.cmd              respaldo: arranca el puente y abre el navegador
   src/
     index.js                entry del puente: config -> servidor -> listen. Sin logica.
+    cli.js                  entry del comando `marcador`: puente en un puerto libre, navegador, o desktop
     escritorio.js           entry del comando para programas de escritorio (listar, inyectar, leer, captura, cerrar)
     config.js               unica configuracion del puente: nombres de host, puerto, prefijos, topes
     core/                   nucleo puro, sin red ni DOM real; se prueba con node --test
@@ -34,6 +35,8 @@ celfar-marcador/
       idioma/               es.js y en.js: nombres de los tipos, frases del registro, textos de las piezas
                             y la tabla de claves del JSON; index.js elige por codigo
       cdp.js                protocolo de depuracion: host permitido, ventanas, sesion, archivo de captura
+      cli.js                que pide la linea de comandos: direccion, opciones, desktop, como abrir el navegador
+      errores.js            errores con codigo; el texto de cada uno esta en idioma/
     net/
       servidor.js           el puente: inicio, /abrir, archivos del marcador, proxy /s/..., modo con ingreso
       cdp-ws.js             WebSocket y pedidos al puerto de depuracion

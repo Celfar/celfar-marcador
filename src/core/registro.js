@@ -84,7 +84,7 @@ export function describir(cambio, idioma = ES) {
  * El mismo objeto con las claves en el idioma de salida. Los valores se traducen solo en los campos
  * de lista cerrada (accion, relacion, forma, pieza): una nota que diga "antes" queda como esta.
  */
-function traducir(valor, tabla, campo = '') {
+export function traducir(valor, tabla, campo = '') {
   if (Array.isArray(valor)) return valor.map((v) => traducir(v, tabla))
   if (valor && typeof valor === 'object') {
     return Object.fromEntries(Object.entries(valor).map(([k, v]) => [Object.hasOwn(tabla.claves, k) ? tabla.claves[k] : k, traducir(v, tabla, k)]))

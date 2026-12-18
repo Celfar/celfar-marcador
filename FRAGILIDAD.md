@@ -77,7 +77,20 @@ Junta modulos sacandoles `import` y `export` con expresiones regulares. Se rompe
 - **Nombres de nivel superior.** El empaquetado junta todos los modulos en un solo ambito: un
   auxiliar con el mismo nombre en `es.js` y en `en.js` (o en otro modulo) lo corta con error.
 
-## 7. Lo que depende del entorno
+## 7. El comando (`src/cli.js`, `src/core/cli.js`, `src/core/errores.js`)
+
+- **Un error nuevo lleva codigo.** `throw falla('codigo', datos)` y el texto en `es.js` y `en.js`
+  (`cli.errores`). Un `new Error('texto')` suelto sale en castellano para todo el mundo.
+- **El idioma del error se lee antes que el pedido** (`idiomaPedido`): si `leerComando` falla, todavia
+  no devolvio el idioma. Sacar esa lectura previa hace que `--lang es` no valga para los errores.
+- **Los nombres del puente se arman despues de escuchar.** `hostControl` y `hostContenido` llevan el
+  puerto que quedo libre; el puente los lee en cada pedido. Copiarlos a una constante antes de
+  `listen` deja al puente rechazando todo cuando el 8900 estaba ocupado.
+- **El navegador se abre sin consola** (`comandoParaAbrir`): la direccion va como argumento. Pasarla
+  por una linea de comandos (`cmd /c start`) corta la direccion en el primer `&`.
+- **Cerrar.** El test corta el proceso; el Ctrl+C de una consola de verdad no se probo.
+
+## 8. Lo que depende del entorno
 
 - **Node 25 en Windows** se cae si se llama a `process.exit` con conexiones cerrandose: el comando
   de escritorio usa `process.exitCode`.

@@ -3,6 +3,8 @@
 // mensajes, empareja respuestas con pedidos y elige destinos. La conexion real esta en net/cdp-ws.js.
 // Regla de la etapa 4 (R35): solo se habla con esta misma PC.
 
+import { falla } from './errores.js'
+
 const HOSTS_PROPIOS = new Set(['127.0.0.1', 'localhost'])
 const ESPERA_POR_DEFECTO_MS = 8000
 
@@ -12,9 +14,9 @@ export function hostPermitido(host) {
 }
 
 function base(host, puerto) {
-  if (!hostPermitido(host)) throw new Error(`Solo se habla con 127.0.0.1 o localhost, no con "${host}"`)
+  if (!hostPermitido(host)) throw falla('soloLocal', { host })
   const n = Number(puerto)
-  if (!Number.isInteger(n) || n < 1024 || n > 65535) throw new Error(`El puerto "${puerto}" no sirve (de 1024 a 65535)`)
+  if (!Number.isInteger(n) || n < 1024 || n > 65535) throw falla('puertoMalo', { puerto })
   return `http://${host}:${n}`
 }
 
@@ -63,7 +65,7 @@ export function crearSesion(enviar, { esperaMs = ESPERA_POR_DEFECTO_MS } = {}) {
     return new Promise((resolver, rechazar) => {
       const reloj = setTimeout(() => {
         esperando.delete(id)
-        rechazar(new Error(`${method} no contesto en ${esperaMs} ms`))
+        rechazar(falla('noContesto', { metodo: method, ms: esperaMs }))
       }, esperaMs)
       esperando.set(id, { resolver, rechazar, reloj })
       try {
@@ -110,9 +112,13 @@ export function expresionDeInyeccion(config, codigo) {
 
 /** El valor de una respuesta de Runtime.evaluate, o el error de la pagina. */
 export function valorDe(respuesta) {
-  if (!respuesta) throw new Error('Runtime.evaluate volvio sin resultado')
-  const falla = respuesta.exceptionDetails
-  if (falla) throw new Error(falla.exception?.description || falla.text || 'La pagina lanzo un error')
+  if (!respuesta) throw falla('sinResultado')
+  const excepcion = respuesta.exceptionDetails
+  if (excepcion) {
+    // Lo que dice la pagina va tal cual; si no dice nada, el aviso propio.
+    const dicho = excepcion.exception?.description || excepcion.text
+    throw dicho ? new Error(dicho) : falla('errorDePagina')
+  }
   return respuesta.result?.value
 }
 
@@ -137,14 +143,20 @@ export function juntarLecturas(lecturas) {
 
 const FIRMA_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
-/** Por que no sirve el archivo pedido para la captura, o null si sirve: un .png de esta PC. */
-export function problemaDeArchivo(ruta) {
+/** El codigo de por que no sirve el archivo pedido para la captura, o null si sirve: un .png de esta PC. */
+export function codigoDeArchivo(ruta) {
   const texto = String(ruta ?? '')
-  if (!/\.png$/i.test(texto)) return 'captura pide --archivo con un nombre que termine en .png'
-  if (texto.includes('\u0000')) return 'ese nombre de archivo no sirve'
+  if (!/\.png$/i.test(texto)) return 'archivoSinPng'
+  if (texto.includes('\u0000')) return 'archivoMalo'
   // Dos barras al principio es una carpeta de red: la captura no sale de esta PC.
-  if (/^[\\/]{2}/.test(texto)) return 'la captura se guarda en esta PC, no en una carpeta de red'
+  if (/^[\\/]{2}/.test(texto)) return 'archivoDeRed'
   return null
+}
+
+/** Lo mismo, dicho en castellano: por que no sirve el archivo, o null si sirve. */
+export function problemaDeArchivo(ruta) {
+  const codigo = codigoDeArchivo(ruta)
+  return codigo ? falla(codigo).message : null
 }
 
 /** true si los bytes empiezan como un PNG. */

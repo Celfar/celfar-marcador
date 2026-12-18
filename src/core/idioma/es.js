@@ -36,6 +36,7 @@ const ladoEs = (relacion) => (relacion === 'despues' ? 'despues' : 'antes')
  * @property {Readonly<Record<string, Readonly<Record<string, string>>>>} piezas
  * @property {Readonly<Record<string, any>>} ui
  * @property {Readonly<Record<string, any>>} puente
+ * @property {Readonly<Record<string, any>>} cli
  * @property {null | { claves: Readonly<Record<string, string>>, valores: Readonly<Record<string, Readonly<Record<string, string>>>> }} json
  */
 
@@ -266,6 +267,64 @@ export const ES = Object.freeze({
       entrarEscribiendo: ['Pedido de otro sitio', 'Al marcador se entra escribiendo su direccion, no desde otra pagina.'],
       rutaAjenaInicio: ['No existe', 'Esa ruta no es del puente. Abri un sitio desde el inicio.'],
       fallo: ['Algo fallo en el puente', 'Volve a intentar. Si sigue, cerra y volve a abrir el marcador.'],
+    }),
+  }),
+
+  // Lo que dice el comando: la ayuda, los avisos y cada error por su codigo (src/core/errores.js).
+  cli: Object.freeze({
+    ayuda: [
+      'Marcador: marca un cambio encima de cualquier pantalla y pasaselo a tu agente.',
+      '',
+      'Uso:',
+      '  marcador <direccion>           abre esa pagina con el marcador encendido',
+      '  marcador desktop <comando>     marca un programa Electron por su puerto de depuracion',
+      '                                 comandos: listar, inyectar, leer, captura, cerrar',
+      'Opciones:',
+      '  --lang es|en                   idioma del marcador (ingles si no se dice, o MARCADOR_LANG)',
+      '  --port <numero>                puerto del puente local (8900, o el siguiente libre)',
+      '  --no-open                      no abre el navegador: solo muestra la direccion',
+      '  --help, --version',
+      '',
+      'Opciones de desktop: --puerto <numero> (9333), --titulo <texto>, --url <texto>,',
+      '  --archivo <nombre.png> (captura), --ingreso no (el programa no muestra datos de personas)',
+      '',
+      'Ejemplos:',
+      '  marcador http://localhost:3000',
+      '  marcador https://ejemplo.com --lang es',
+      '  marcador desktop inyectar --puerto 9333',
+    ].join('\n'),
+    listo: (url) => `Marcador listo. Si el navegador no se abrio, abri esta direccion:\n  ${url}\nCtrl+C para cerrar.`,
+    puertoOcupado: (pedido, usado) => `El puerto ${pedido} esta ocupado: uso el ${usado}.`,
+    cerrado: 'Marcador cerrado.',
+    error: (mensaje) => `Error: ${mensaje}`,
+    errores: Object.freeze({
+      comandoDesconocido: ({ comando, comandos }) => `Comando "${comando ?? ''}" desconocido. Uso: ${comandos.join(', ')}`,
+      noEntiendo: ({ clave }) => `No entiendo "${clave}"`,
+      faltaValor: ({ clave }) => `Falta el valor de ${clave}`,
+      conexionAjena: ({ url }) => `El programa mando una conexion que no es de esta PC: ${url}`,
+      sinVentana: () => 'No hay ninguna ventana con ese titulo o direccion. Probá con "listar".',
+      variasVentanas: ({ cuantas }) => `Hay ${cuantas} ventanas; elegí una con --titulo`,
+      noEsImagen: () => 'El programa no devolvio una imagen: no se guardo nada.',
+      yaExiste: ({ archivo }) => `${archivo} ya existe. Elegi otro nombre: la captura no pisa archivos.`,
+      noTerminoDeCargar: ({ ventana }) => `La ventana "${ventana}" no termino de cargar. Proba de nuevo en unos segundos.`,
+      soloLocal: ({ host }) => `Solo se habla con 127.0.0.1 o localhost, no con "${host}"`,
+      puertoMalo: ({ puerto }) => `El puerto "${puerto}" no sirve (de 1024 a 65535)`,
+      noContesto: ({ metodo, ms }) => `${metodo} no contesto en ${ms} ms`,
+      sinResultado: () => 'Runtime.evaluate volvio sin resultado',
+      errorDePagina: () => 'La pagina lanzo un error',
+      archivoSinPng: () => 'captura pide --archivo con un nombre que termine en .png',
+      archivoMalo: () => 'ese nombre de archivo no sirve',
+      archivoDeRed: () => 'la captura se guarda en esta PC, no en una carpeta de red',
+      nadieEn: ({ url }) => `No hay nadie en ${url}. El programa tiene que estar abierto con el puerto de depuracion.`,
+      contesto: ({ url, estado }) => `${url} contesto ${estado}`,
+      sinLista: ({ url }) => `${url} no devolvio una lista de destinos`,
+      sinDatos: ({ url }) => `${url} no devolvio los datos del programa`,
+      noConectaEn: ({ url, ms }) => `No se pudo conectar a ${url} en ${ms} ms`,
+      conexionCerrada: () => 'La conexion con el programa se cerro',
+      noConecta: ({ url }) => `No se pudo conectar a ${url}`,
+      nodeViejo: ({ version }) => `Marcador necesita Node 22 o mas nuevo. Esta PC tiene ${version}.`,
+      direccionMala: ({ direccion }) => `"${direccion}" no es una direccion web. Tiene que ser como https://ejemplo.com o http://localhost:3000.`,
+      sinPuerto: ({ desde, hasta }) => `No hay ningun puerto libre entre ${desde} y ${hasta}.`,
     }),
   }),
 
