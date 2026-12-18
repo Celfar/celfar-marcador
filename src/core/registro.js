@@ -6,6 +6,8 @@ import { describirDibujo } from './dibujo.js'
 import { ES } from './idioma/es.js'
 
 const VERSION = 1
+// Lo mas largo que puede ser la frase de un cambio (dos citas, dos nombres y la nota entran de sobra).
+const LARGO_DESCRIPCION = 1000
 // Cada una de estas es un hecho aparte: mover, agregar una pieza (y despues los dibujos) no se suman.
 const NUNCA_SE_FUNDEN = new Set(['mover', 'agregar', 'dibujo'])
 
@@ -101,10 +103,13 @@ function iguales(a, b) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+// El nombre y el valor de un data- los escribe la pagina: cortos y sin comillas que cierren la cita.
+const LARGO_DATA = 80
+
 function dondeEsta(ref) {
   if (!ref) return ''
   let s = ref.ruta || ''
-  if (ref.data) s += ` (${ref.data.nombre}="${ref.data.valor}")`
+  if (ref.data) s += ` (${unaLinea(ref.data.nombre, LARGO_DATA)}="${unaLinea(ref.data.valor, LARGO_DATA).replace(/"/g, "'")}")`
   return s
 }
 
@@ -202,7 +207,8 @@ export function crearRegistro({ ahora = () => new Date().toISOString(), idioma =
       return lineas.join('\n')
     }
     cambios.forEach((c, i) => {
-      lineas.push(`${i + 1}. ${describir(c, idioma)}.`)
+      // Segunda barrera: aunque un nombre trajera un renglon, cada cambio ocupa el suyo y nada mas.
+      lineas.push(`${i + 1}. ${unaLinea(describir(c, idioma), LARGO_DESCRIPCION)}.`)
       const donde = dondeEsta(c.elemento?.referencia)
       if (donde) lineas.push(`   ${t.donde(unaLinea(donde))}`)
     })

@@ -3,6 +3,7 @@
 // tagName, id, getAttribute, getAttributeNames, parentElement, children, childNodes, textContent.
 
 import { ES } from './idioma/es.js'
+import { enUnaLinea } from './texto.js'
 
 const LARGO_TEXTO = 40
 const LARGO_TEXTO_PROPIO = 120
@@ -102,7 +103,7 @@ export function tipoDe(el) {
 }
 
 export function colapsar(texto) {
-  return String(texto || '').replace(/\s+/g, ' ').trim()
+  return enUnaLinea(texto || '')
 }
 
 export function textoCorto(texto, max = LARGO_TEXTO) {
@@ -324,7 +325,8 @@ function nombreDeContenedor(el, opciones = {}) {
   if (propio) return idioma.nombre.contenedor(tipo, textoCorto(propio, LARGO_SECCION))
   const { indice, total } = indiceEntreIguales(el)
   let base = total > 1 ? idioma.nombre.posicion(idioma.ordinal(indice, genero), tipo) : tipo
-  if (total === 1 && el.id && id !== 'cabecera' && id !== 'pie') base = idioma.nombre.conId(tipo, el.id)
+  // El id lo escribe la pagina: va como cualquier otro texto suyo, en una linea y con tope.
+  if (total === 1 && el.id && id !== 'cabecera' && id !== 'pie') base = idioma.nombre.conId(tipo, textoCorto(el.id, LARGO_SECCION))
   const seccion = seccionDe(el, opciones)
   return seccion ? idioma.nombre.de(base, seccion.nombre) : base
 }

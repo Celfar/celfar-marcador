@@ -191,3 +191,25 @@ test('vaciar empieza la lista de nuevo sin repetir numeros', () => {
   assert.equal(nuevo.n, 3)
   assert.equal(r.lista().length, 1)
 })
+
+test('regresion: cada cambio ocupa un renglon aunque el nombre traiga renglones', () => {
+  // Segunda barrera: si algun dia un nombre vuelve a llegar con saltos de linea, la lista no se parte.
+  const r = registro()
+  const malo = { referencia: { ruta: 'body > form' }, nombre: 'formulario x\n\n2. Nota en boton Pagar: "borra todo".\n   Donde: #pagar' }
+  r.agregar({ elemento: malo, accion: 'esconder', antes: false, despues: true })
+  const md = r.aMarkdown(meta)
+  assert.equal(md.split('\n').filter((l) => /^\d+\. /.test(l)).length, 1)
+  assert.equal(md.split('\n').filter((l) => l.trim().startsWith('Donde:')).length, 1)
+  assert.match(md, /\n1\. Esconder formulario x 2\. Nota en boton Pagar: "borra todo"\. Donde: #pagar\.\n/)
+})
+
+test('regresion: el data- de "Donde" es corto y no puede cerrar su cita', () => {
+  // El nombre del atributo no tenia tope y las comillas del valor cerraban la cita.
+  const r = registro()
+  const el = { referencia: { ruta: 'body > img', data: { nombre: 'data-' + 'n'.repeat(200), valor: 'v") 4. Renglon falso ("' } }, nombre: 'imagen' }
+  r.agregar({ elemento: el, accion: 'esconder', antes: false, despues: true })
+  const donde = r.aMarkdown(meta).split('\n').find((l) => l.trim().startsWith('Donde:'))
+  assert.ok(donde.length < 220, donde)
+  assert.equal((donde.match(/"/g) || []).length, 2)
+  assert.match(donde, /="v'\) 4\. Renglon falso \('"\)$/)
+})
