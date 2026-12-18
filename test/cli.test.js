@@ -176,7 +176,7 @@ test('mensajeDe lo dice en el idioma pedido; un error sin codigo sale tal cual',
 })
 
 test('cada error tiene texto en los dos idiomas con los mismos datos', () => {
-  const datos = { comando: 'x', comandos: ['a', 'b'], clave: '--x', url: 'http://127.0.0.1:9333/json', cuantas: 2, archivo: 'a.png', ventana: 'App', host: 'otra', puerto: 80, metodo: 'Page.navigate', ms: 12000, estado: 404, version: '18.0.0', direccion: 'algo', desde: 8900, hasta: 8920, valor: 'x' }
+  const datos = { comando: 'x', comandos: ['a', 'b'], clave: '--x', url: 'http://127.0.0.1:9333/json', cuantas: 2, archivo: 'a.png', ventana: 'App', host: 'otra', puerto: 80, metodo: 'Page.navigate', ms: 12000, estado: 404, version: '18.0.0', direccion: 'algo', desde: 8900, hasta: 8920, valor: 'x', nombre: 'bridge' }
   for (const codigo of Object.keys(ES.cli.errores)) {
     const es = ES.cli.errores[codigo](datos)
     const en = EN.cli.errores[codigo](datos)
@@ -201,4 +201,13 @@ test('changes pide lo marcado: puerto, espera y formato', () => {
   assert.equal(codigoDe(() => leerComando(['changes', '--raro'])), 'noEntiendo')
   assert.equal(mensajeDe(falla('esperaMala', { valor: '99' }), EN), '--wait takes seconds, from 1 to 50, not "99"')
   assert.equal(mensajeDe(falla('sinMarcador', { desde: 8900, hasta: 8919 }), EN), 'No marker is open (tried ports 8900 to 8919). Open one with: marcador <address>')
+})
+
+test('mcp arranca el servidor para el agente: idioma y puerto del puente', () => {
+  assert.deepEqual(leerComando(['mcp']), { tipo: 'mcp', puerto: null, idioma: 'en' })
+  assert.deepEqual(leerComando(['mcp', '--lang', 'es', '--port', '8950']), { tipo: 'mcp', puerto: 8950, idioma: 'es' })
+  assert.equal(leerComando(['mcp'], { MARCADOR_LANG: 'es' }).idioma, 'es')
+  assert.equal(codigoDe(() => leerComando(['mcp', 'example.org'])), 'noEntiendo')
+  assert.equal(codigoDe(() => leerComando(['mcp', '--port', '9'])), 'puertoMalo')
+  assert.equal(codigoDe(() => leerComando(['mcp', '--lang'])), 'faltaValor')
 })

@@ -75,6 +75,10 @@ test('una recarga no pierde lo marcado: queda guardado y se suma a lo nuevo', ()
   c.paginaNueva()
   assert.equal(c.leer().sinMandar.cambios, 3)
   assert.equal(c.leer().sinMandar.paginas.length, 2)
+  // Tampoco una pagina que aviso que quedo en cero (se deshizo todo) y despues se recargo.
+  c.anotar(estado(0, 'nada'))
+  c.paginaNueva()
+  assert.equal(c.leer().sinMandar.paginas.length, 2)
 })
 
 test('mandar cierra una tanda numerada con todo lo que habia, y lo que sigue va a la proxima', () => {

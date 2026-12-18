@@ -126,7 +126,23 @@ Junta modulos sacandoles `import` y `export` con expresiones regulares. Se rompe
   puede leer la clave: ahi lo marcado no esta protegido de la pagina (en el modo navegador si).
 - **La primera carga tiene su propio tope** (60 segundos) y, si se pasa, la ventana queda abierta.
 
-## 10. Lo que depende del entorno
+## 10. El servidor MCP (`src/core/mcp.js`, `src/mcp.js`)
+
+- **Nada mas que el protocolo por la salida estandar.** Un `console.log` en cualquier cosa que corra
+  dentro de `marcador mcp` (el puente, el modo navegador, un aviso) rompe al cliente. Lo que haya
+  que decir va por `decir(...)` o por `registro(...)`, que escriben en la salida de errores.
+- **Cada respuesta en una sola linea.** Sale de `JSON.stringify`, que escapa los saltos. Armar una
+  respuesta a mano, o con sangria, la parte en varias lineas.
+- **Las dos formas del protocolo conviven.** Un pedido con la version en `params._meta` es de hoy y
+  su resultado lleva `resultType` y `_meta`; uno sin eso es de antes y no los lleva. La
+  especificacion se leyo el 2026-12-18: cuando salga otra version, se suma a `VERSION_DE_HOY` o a
+  `VERSIONES_DE_ANTES` con sus tests, no se reemplaza.
+- **`entregada` separa lo nuevo de lo ya entregado.** `get_changes` espera una tanda con numero
+  mayor; el cuaderno no reinicia la numeracion al vaciarse justamente por esto.
+- **Una espera no frena lo demas.** Cada linea se atiende por su cuenta; si se pasan a atender en
+  fila, un `get_changes` que espera deja al servidor sordo hasta 50 segundos.
+
+## 11. Lo que depende del entorno
 
 - **Node 25 en Windows** se cae si se llama a `process.exit` con conexiones cerrandose: el comando
   de escritorio usa `process.exitCode`.

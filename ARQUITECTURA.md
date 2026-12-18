@@ -22,7 +22,8 @@ celfar-marcador/
   arrancar.cmd              respaldo: arranca el puente y abre el navegador
   src/
     index.js                entry del puente: config -> servidor -> listen. Sin logica.
-    cli.js                  entry del comando `marcador`: abrir una pagina, `changes` y `desktop`
+    cli.js                  entry del comando `marcador`: abrir una pagina, `changes`, `mcp` y `desktop`
+    mcp.js                  el servidor MCP por entrada y salida estandar: las dos herramientas y su estado
     escritorio.js           entry del comando para programas de escritorio (listar, inyectar, leer, captura, cerrar)
     config.js               unica configuracion del puente: nombres de host, puerto, prefijos, topes
     core/                   nucleo puro, sin red ni DOM real; se prueba con node --test
@@ -38,12 +39,14 @@ celfar-marcador/
       cli.js                que pide la linea de comandos: direccion, opciones, desktop, como abrir el navegador
       errores.js            errores con codigo; el texto de cada uno esta en idioma/
       cuaderno.js           lo que la pagina avisa que se marco, las tandas mandadas y el texto para el agente
+      mcp.js                el protocolo MCP a mano (las dos formas: con saludo inicial y sin el) y las dos herramientas
       navegador.js          modo navegador: donde buscar Chrome, Edge o Brave, con que se lanza, que se evalua
                             en cada pagina y el cuaderno de lo que la pagina avisa
     net/
       servidor.js           el puente: inicio, /abrir, archivos del marcador, proxy /s/..., modo con ingreso
       cdp-ws.js             WebSocket y pedidos al puerto de depuracion
       navegador.js          lanza el navegador con perfil temporal, mete el marcador y sostiene la sesion
+      marcado.js            abrir una pagina para marcarla (puente en un puerto libre, navegador o copia): lo usan el comando y el MCP
   marcador/                 cliente que se inyecta en la copia del sitio o en el programa
     marcador.js             barra, panel, seleccion, arrastre, piezas, dibujo; importa src/core
     marcador.css            estilos con prefijo mk-
@@ -127,6 +130,20 @@ celfar-marcador/
   son datos y no ordenes; en ingles, todo texto que viene de la pagina va entre comillas.
 - Sin el comando (el puente arrancado con `npm start`) no hay clave, ni ruta, ni boton de mandar:
   los cambios se leen con `window.__marcador.exportar()`, como siempre.
+
+## Reglas del servidor MCP
+
+- `marcador mcp` habla por la entrada y la salida estandar, un mensaje JSON por linea. Por la salida
+  estandar solo salen mensajes del protocolo; todo lo demas va a la salida de errores.
+- Sin dependencias: el protocolo esta escrito a mano en `src/core/mcp.js`. Atiende la forma de hoy
+  (2026-07-28: sin saludo, la version viaja en cada pedido, `server/discover`) y la de antes
+  (`initialize`, de 2025-11-25 para atras). Que forma usa cada pedido se sabe por el pedido.
+- Dos herramientas: `open_page` (abre la pagina para marcar; una por vez, y abrir otra olvida lo
+  marcado en la anterior) y `get_changes` (entrega la ultima tanda mandada; con `wait_seconds`
+  espera una nueva, hasta 50 segundos).
+- Que una herramienta no pudo (no hay pagina abierta, la direccion no sirve) es un resultado con
+  `isError`, en palabras, para que el agente lo lea. Un pedido mal formado es un error del protocolo.
+- Cuando el cliente cierra la entrada se cierra lo abierto (navegador, puente) y el proceso termina.
 
 ## Reglas del modo navegador
 
