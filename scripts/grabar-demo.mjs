@@ -259,6 +259,8 @@ try {
   const tanda = cuaderno.leer().tanda
   if (!tanda) throw new Error('la tanda no llego al cuaderno')
   const frases = tanda.md.split('\n').filter((l) => /^\d+\. /.test(l))
+  // Lo que recibio el agente, tal cual: es el ejemplo que muestra el README.
+  writeFileSync(path.join(carpeta, 'lista.md'), tanda.md.trim() + '\n')
   if (JSON.stringify(frases) !== JSON.stringify(ESPERADO)) {
     throw new Error(`lo marcado no es lo que espera el guion:\n${frases.join('\n')}`)
   }
