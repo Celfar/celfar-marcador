@@ -31,6 +31,8 @@ celfar-marcador/
       piezas.js             las piezas que se pueden agregar y donde
       dibujo.js             geometria de los dibujos y como se cuentan en palabras
       texto.js              citas y textos en una sola linea
+      idioma/               es.js y en.js: nombres de los tipos, frases del registro, textos de las piezas
+                            y la tabla de claves del JSON; index.js elige por codigo
       cdp.js                protocolo de depuracion: host permitido, ventanas, sesion, archivo de captura
     net/
       servidor.js           el puente: inicio, /abrir, archivos del marcador, proxy /s/..., modo con ingreso
@@ -54,6 +56,9 @@ celfar-marcador/
 - **Capa de entrega**: `src/net/` (HTTP y WebSocket), `src/escritorio.js` (linea de comandos) y
   `marcador/marcador.js` (DOM). Deciden a que funcion del nucleo llamar.
 - **Config**: `src/config.js`. Nada de eso suelto en otro archivo.
+- **Idioma**: `src/core/idioma/`. El nucleo recibe el idioma como parametro (`opciones.idioma`,
+  `crearRegistro({ idioma })`) y sin el usa castellano. Ningun texto que lee la persona va suelto en
+  otro modulo del nucleo. Cual va por defecto lo decide la capa de entrega.
 - **Secretos**: no hay. Sin cuentas, tokens ni `.env`.
 - **Datos generados**: ninguno en este repo. El registro vive en la pagina mientras se marca y
   Claude lo escribe en `maquetas/N/` del proyecto que se esta marcando.

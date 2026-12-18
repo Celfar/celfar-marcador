@@ -2,6 +2,8 @@
 // Puro: describe cada pieza como un arbol { etiqueta, atributos, texto, hijos }; el marcador lo
 // convierte en elementos del DOM. Los textos de arranque dicen "nuevo" para que se noten.
 
+import { ES } from './idioma/es.js'
+
 const IMAGEN_DE_RELLENO =
   'data:image/svg+xml,' +
   encodeURIComponent(
@@ -18,41 +20,46 @@ function celdas(etiqueta, textos) {
   return nodo('tr', '', {}, textos.map((t) => nodo(etiqueta, t)))
 }
 
-// id, como se llama en castellano y como arma su arbol (una funcion para dar siempre una copia nueva).
-/** Cada pieza: su id, como se llama en el panel y la funcion que arma su arbol. @type {[string, string, () => any][]} */
+// Cada pieza: su id y como arma su arbol con los textos del idioma (una funcion, para dar siempre una
+// copia nueva). Como se llama en el panel y con que texto arranca esta en idioma/.
+/** @type {[string, (t: any) => any][]} */
 const DEFINICIONES = [
-  ['titulo', 'titulo', () => nodo('h2', 'Titulo nuevo')],
-  ['texto', 'texto', () => nodo('p', 'Texto nuevo')],
-  ['boton', 'boton', () => nodo('button', 'Boton nuevo', { type: 'button' })],
-  ['campo', 'campo', () => nodo('div', '', {}, [nodo('span', 'Campo nuevo'), nodo('input', '', { type: 'text' })])],
-  ['caja', 'caja', () => nodo('div', 'Caja nueva')],
-  ['imagen', 'imagen de relleno', () => nodo('img', '', { src: IMAGEN_DE_RELLENO, alt: 'Imagen de relleno', width: '320', height: '180' })],
+  ['titulo', (t) => nodo('h2', t.texto)],
+  ['texto', (t) => nodo('p', t.texto)],
+  ['boton', (t) => nodo('button', t.texto, { type: 'button' })],
+  ['campo', (t) => nodo('div', '', {}, [nodo('span', t.texto), nodo('input', '', { type: 'text' })])],
+  ['caja', (t) => nodo('div', t.texto)],
+  ['imagen', (t) => nodo('img', '', { src: IMAGEN_DE_RELLENO, alt: t.alt, width: '320', height: '180' })],
   [
     'tabla',
-    'tabla',
-    () =>
+    (t) =>
       nodo('table', '', {}, [
         nodo('tbody', '', {}, [
-          celdas('th', ['Columna 1', 'Columna 2', 'Columna 3']),
-          celdas('td', ['Dato', 'Dato', 'Dato']),
-          celdas('td', ['Dato', 'Dato', 'Dato']),
+          celdas('th', [1, 2, 3].map((n) => `${t.columna} ${n}`)),
+          celdas('td', [t.dato, t.dato, t.dato]),
+          celdas('td', [t.dato, t.dato, t.dato]),
         ]),
       ]),
   ],
 ]
 
-export const PIEZAS = Object.freeze(DEFINICIONES.map(([id, etiqueta]) => Object.freeze({ id, etiqueta })))
+/** Las piezas con su nombre en ese idioma: [{ id, etiqueta }]. */
+export function piezasEn(idioma = ES) {
+  return DEFINICIONES.map(([id]) => Object.freeze({ id, etiqueta: idioma.piezas[id].etiqueta }))
+}
+
+export const PIEZAS = Object.freeze(piezasEn(ES))
 
 export const RELACIONES = Object.freeze(['antes', 'despues', 'dentro'])
 
-export function piezaPorId(id) {
-  return PIEZAS.find((p) => p.id === id) || null
+export function piezaPorId(id, idioma = ES) {
+  return piezasEn(idioma).find((p) => p.id === id) || null
 }
 
 /** Arbol de la pieza, siempre una copia nueva. null si no existe. */
-export function arbolDe(id) {
+export function arbolDe(id, idioma = ES) {
   const def = DEFINICIONES.find((d) => d[0] === id)
-  return def ? def[2]() : null
+  return def ? def[1](idioma.piezas[id]) : null
 }
 
 // Donde el HTML deja poner algo: al lado de estas etiquetas no (romperian la tabla o la lista)...
@@ -68,8 +75,8 @@ export function lugaresPara(etiqueta) {
 }
 
 /** Lo que se anota en el registro al agregar una pieza. null si la pieza, el lugar o el elemento no valen. */
-export function datosDeAgregado(piezaId, relacion, objetivo) {
-  const pieza = piezaPorId(piezaId)
+export function datosDeAgregado(piezaId, relacion, objetivo, idioma = ES) {
+  const pieza = piezaPorId(piezaId, idioma)
   if (!pieza || !RELACIONES.includes(relacion) || !objetivo) return null
-  return { pieza: pieza.id, etiqueta: pieza.etiqueta, texto: arbolDe(pieza.id).texto, relacion, objetivo }
+  return { pieza: pieza.id, etiqueta: pieza.etiqueta, texto: arbolDe(pieza.id, idioma).texto, relacion, objetivo }
 }

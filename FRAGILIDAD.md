@@ -61,7 +61,23 @@ Junta modulos sacandoles `import` y `export` con expresiones regulares. Se rompe
 - dos modulos con el mismo nombre de nivel superior (corta con error);
 - un `await` de nivel superior en un modulo (el paquete es una funcion comun).
 
-## 6. Lo que depende del entorno
+## 6. Los idiomas (`src/core/idioma/`)
+
+- **Las dos listas tienen que tener lo mismo.** Una clave que esta en `es.js` y falta en `en.js` es
+  un `undefined` en la lista de cambios. `test/idioma.test.js` compara las claves y el tipo de cada
+  valor; una frase nueva se agrega en los dos archivos en el mismo commit.
+- **`tipo` es un identificador, no un texto.** `tipoDe` devuelve siempre el identificador en
+  castellano (`boton`, `tarjeta`) y las reglas (`CON_COMILLAS`, `CONTENEDORES`) comparan contra el.
+  Lo que se muestra sale de `idioma.tipos[tipo]`. Comparar contra el texto mostrado rompe el ingles.
+- **El nombre se arma al marcar.** Queda guardado en el registro con el idioma de ese momento: cambiar
+  de idioma a mitad de una sesion mezclaria nombres en los dos.
+- **El JSON en ingles traduce por tabla.** Una clave nueva del registro que no este en
+  `EN.json.claves` sale en castellano. Los valores se traducen solo en `accion`, `relacion`, `forma`
+  y `pieza`: nunca agregar ahi un campo donde escribe la persona.
+- **Nombres de nivel superior.** El empaquetado junta todos los modulos en un solo ambito: un
+  auxiliar con el mismo nombre en `es.js` y en `en.js` (o en otro modulo) lo corta con error.
+
+## 7. Lo que depende del entorno
 
 - **Node 25 en Windows** se cae si se llama a `process.exit` con conexiones cerrandose: el comando
   de escritorio usa `process.exitCode`.

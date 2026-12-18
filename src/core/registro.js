@@ -3,90 +3,94 @@
 
 import { cita, unaLinea } from './texto.js'
 import { describirDibujo } from './dibujo.js'
+import { ES } from './idioma/es.js'
 
 const VERSION = 1
 // Cada una de estas es un hecho aparte: mover, agregar una pieza (y despues los dibujos) no se suman.
 const NUNCA_SE_FUNDEN = new Set(['mover', 'agregar', 'dibujo'])
 
-function medida(m) {
-  if (!m) return '?'
-  if (m.pct != null && m.px != null) return `${m.pct} % (${m.px} px)`
-  if (m.px != null) return `${m.px} px`
-  if (m.pct != null) return `${m.pct} %`
-  return String(m)
-}
-
-function describirMover(nombre, despues) {
+function describirMover(f, nombre, despues) {
   const d = despues || {}
   const objetivo = d.objetivo?.nombre
-  if (d.seccion?.nombre) {
-    if (!objetivo) return `Mover ${nombre} a ${d.seccion.nombre}, al final`
-    return `Mover ${nombre} a ${d.seccion.nombre}, ${d.relacion === 'despues' ? 'despues' : 'antes'} de ${objetivo}`
-  }
-  if (!objetivo) return `Mover ${nombre} al final`
-  return `Mover ${nombre} ${d.relacion === 'despues' ? 'despues' : 'antes'} de ${objetivo}`
+  if (d.seccion?.nombre) return f.moverASeccion(nombre, d.seccion.nombre, d.relacion, objetivo)
+  return f.mover(nombre, d.relacion, objetivo)
 }
 
-function describirTamano(nombre, antes, despues) {
+function describirTamano(f, nombre, antes, despues) {
   const a = antes || {}
   const d = despues || {}
   const partes = []
-  if (d.ancho) partes.push(`${partes.length ? 'ancho' : `Ancho de ${nombre}`}: ${medida(a.ancho)} a ${medida(d.ancho)}`)
-  if (d.alto) partes.push(`${partes.length ? 'alto' : `Alto de ${nombre}`}: ${medida(a.alto)} a ${medida(d.alto)}`)
-  return partes.join('; ') || `Tamano de ${nombre} sin cambio`
+  // El nombre va una sola vez, en la primera medida: "Ancho de X: ...; alto: ...".
+  if (d.ancho) partes.push(f.ancho(nombre, a.ancho, d.ancho))
+  if (d.alto) partes.push(f.alto(partes.length ? null : nombre, a.alto, d.alto))
+  return partes.join('; ') || f.tamanoIgual(nombre)
 }
 
-function describirDesplazar(nombre, d) {
+function describirDesplazar(f, nombre, d) {
   const dx = Math.round(d?.dx || 0)
   const dy = Math.round(d?.dy || 0)
   const partes = []
-  if (dx) partes.push(`${Math.abs(dx)} px a la ${dx > 0 ? 'derecha' : 'izquierda'}`)
-  if (dy) partes.push(`${Math.abs(dy)} px ${dy > 0 ? 'abajo' : 'arriba'}`)
-  if (!partes.length) return `Correr ${nombre}: vuelve a su lugar`
-  return `Correr ${nombre} ${partes.join(' y ')} desde su lugar, sin cambiar el orden`
+  if (dx) partes.push(f.aLoAncho(Math.abs(dx), dx > 0))
+  if (dy) partes.push(f.aLoAlto(Math.abs(dy), dy > 0))
+  if (!partes.length) return f.desplazarNada(nombre)
+  return f.desplazar(nombre, partes)
 }
 
-function describirAgregar(d) {
-  const que = `${d?.etiqueta || 'pieza'}${d?.texto ? ' ' + d.texto : ''}`
-  const objetivo = d?.objetivo?.nombre || 'la pagina'
-  if (d?.relacion === 'dentro') return `Agregar ${que} dentro de ${objetivo}, al final`
-  return `Agregar ${que} ${d?.relacion === 'antes' ? 'antes' : 'despues'} de ${objetivo}`
+function describirAgregar(f, d) {
+  const etiqueta = d?.etiqueta || f.pieza
+  const objetivo = d?.objetivo?.nombre || f.laPagina
+  if (d?.relacion === 'dentro') return f.agregarDentro(etiqueta, d?.texto, objetivo)
+  return f.agregar(etiqueta, d?.texto, d?.relacion === 'antes', objetivo)
 }
 
-/** Una linea en castellano para un cambio. */
-export function describir(cambio) {
-  const nombre = cambio.elemento?.nombre || 'elemento'
+/** Una linea para un cambio, en el idioma pedido (castellano si no se dice). */
+export function describir(cambio, idioma = ES) {
+  const f = idioma.frases
+  const nombre = cambio.elemento?.nombre || f.elemento
   const { accion, antes, despues } = cambio
   switch (accion) {
     case 'mover':
-      return describirMover(nombre, despues)
+      return describirMover(f, nombre, despues)
     case 'desplazar':
-      return describirDesplazar(nombre, despues)
+      return describirDesplazar(f, nombre, despues)
     case 'tamano':
-      return describirTamano(nombre, antes, despues)
+      return describirTamano(f, nombre, antes, despues)
     case 'agregar':
-      return describirAgregar(despues)
+      return describirAgregar(f, despues)
     case 'dibujo':
-      return describirDibujo(nombre, despues)
+      return describirDibujo(nombre, despues, idioma)
     case 'texto':
       // En una pantalla con ingreso el texto de antes no se copia (R28): se dice solo el nuevo.
-      if (antes == null) return `Texto de ${nombre}: cambiar a ${cita(despues)}`
-      return `Texto de ${nombre}: ${cita(antes)} a ${cita(despues)}`
+      if (antes == null) return f.textoNuevo(nombre, cita(despues))
+      return f.texto(nombre, cita(antes), cita(despues))
     case 'esconder':
-      return despues ? `Esconder ${nombre}` : `Mostrar ${nombre}`
+      return despues ? f.esconder(nombre) : f.mostrar(nombre)
     case 'color':
-      return `Color de texto de ${nombre}: ${antes} a ${despues}`
+      return f.color(nombre, antes, despues)
     case 'fondo':
-      return `Color de fondo de ${nombre}: ${antes} a ${despues}`
+      return f.fondo(nombre, antes, despues)
     case 'letra':
-      return `Tamano de letra de ${nombre}: ${antes} px a ${despues} px`
+      return f.letra(nombre, antes, despues)
     case 'espacio':
-      return `Espacio alrededor de ${nombre}: ${antes} px a ${despues} px`
+      return f.espacio(nombre, antes, despues)
     case 'nota':
-      return `Nota sobre ${nombre}: ${cita(despues)}`
+      return f.nota(nombre, cita(despues))
     default:
-      return `Cambio ${accion} en ${nombre}: ${antes} a ${despues}`
+      return f.otro(accion, nombre, antes, despues)
   }
+}
+
+/**
+ * El mismo objeto con las claves en el idioma de salida. Los valores se traducen solo en los campos
+ * de lista cerrada (accion, relacion, forma, pieza): una nota que diga "antes" queda como esta.
+ */
+function traducir(valor, tabla, campo = '') {
+  if (Array.isArray(valor)) return valor.map((v) => traducir(v, tabla))
+  if (valor && typeof valor === 'object') {
+    return Object.fromEntries(Object.entries(valor).map(([k, v]) => [Object.hasOwn(tabla.claves, k) ? tabla.claves[k] : k, traducir(v, tabla, k)]))
+  }
+  const fijos = Object.hasOwn(tabla.valores, campo) ? tabla.valores[campo] : null
+  return fijos && typeof valor === 'string' && Object.hasOwn(fijos, valor) ? fijos[valor] : valor
 }
 
 function mismaReferencia(a, b) {
@@ -115,7 +119,7 @@ function fechaLegible(iso) {
  * Crea un registro vacio. ahora() se puede reemplazar en los tests.
  * Cada cambio: { elemento: { referencia, nombre }, accion, antes, despues }.
  */
-export function crearRegistro({ ahora = () => new Date().toISOString() } = {}) {
+export function crearRegistro({ ahora = () => new Date().toISOString(), idioma = ES } = {}) {
   const cambios = []
   let siguiente = 1
 
@@ -169,31 +173,33 @@ export function crearRegistro({ ahora = () => new Date().toISOString() } = {}) {
       pagina: meta.pagina || '',
       fecha: meta.fecha || ahora(),
       ventana: meta.ventana || null,
-      cambios: cambios.map((c) => ({ ...c, descripcion: describir(c) })),
+      cambios: cambios.map((c) => ({ ...c, descripcion: describir(c, idioma) })),
     }
   }
 
   function aJson(meta) {
-    return JSON.stringify(aObjeto(meta), null, 2)
+    const objeto = aObjeto(meta)
+    return JSON.stringify(idioma.json ? traducir(objeto, idioma.json) : objeto, null, 2)
   }
 
   function aMarkdown(meta = {}) {
     // El sitio y la pagina salen de la pagina marcada: van en una sola linea, sin renglones de mas.
-    const sitio = unaLinea(meta.sitio, 120).replace(/^https?:\/\//, '') || 'la pagina'
-    const lineas = [`# Cambios marcados en ${sitio}`, '']
+    const t = idioma.md
+    const sitio = unaLinea(meta.sitio, 120).replace(/^https?:\/\//, '') || t.laPagina
+    const lineas = [t.titulo(sitio), '']
     const datos = []
-    if (meta.pagina) datos.push(`Pagina: ${unaLinea(meta.pagina)}`)
-    datos.push(`Fecha: ${fechaLegible(meta.fecha || ahora())}`)
-    if (meta.ventana?.ancho) datos.push(`Ventana: ${meta.ventana.ancho} px de ancho`)
+    if (meta.pagina) datos.push(t.pagina(unaLinea(meta.pagina)))
+    datos.push(t.fecha(fechaLegible(meta.fecha || ahora())))
+    if (meta.ventana?.ancho) datos.push(t.ventana(meta.ventana.ancho))
     lineas.push(datos.join('. ') + '.', '')
     if (!cambios.length) {
-      lineas.push('Sin cambios marcados.', '')
+      lineas.push(t.sinCambios, '')
       return lineas.join('\n')
     }
     cambios.forEach((c, i) => {
-      lineas.push(`${i + 1}. ${describir(c)}.`)
+      lineas.push(`${i + 1}. ${describir(c, idioma)}.`)
       const donde = dondeEsta(c.elemento?.referencia)
-      if (donde) lineas.push(`   Donde: ${unaLinea(donde)}`)
+      if (donde) lineas.push(`   ${t.donde(unaLinea(donde))}`)
     })
     lineas.push('')
     return lineas.join('\n')

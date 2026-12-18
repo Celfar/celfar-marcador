@@ -2,6 +2,8 @@
 // Corre igual sobre un elemento del DOM y sobre un nodo de prueba con la misma forma minima:
 // tagName, id, getAttribute, getAttributeNames, parentElement, children, childNodes, textContent.
 
+import { ES } from './idioma/es.js'
+
 const LARGO_TEXTO = 40
 const LARGO_TEXTO_PROPIO = 120
 const LARGO_SECCION = 40
@@ -54,14 +56,13 @@ const CONTENEDORES = new Set(['seccion', 'cabecera', 'pie', 'contenido principal
 // Contenedores que sirven para ubicar ("de la seccion Casos"). main no: no dice nada.
 const SECCIONES = new Set(['SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'NAV', 'ASIDE', 'FORM', 'DIALOG'])
 
-const ORDINALES = ['primer', 'segund', 'tercer', 'cuart', 'quint', 'sext', 'septim', 'octav', 'noven', 'decim']
-
+/** El ordinal en castellano ("primer", "tercera"). El de cada idioma esta en su archivo. */
 export function ordinal(n, genero = 'm') {
-  if (n < 1 || n > ORDINALES.length) return `numero ${n}`
-  // Va siempre antes del nombre, y ahi primero y tercero pierden la o: "primer bloque", "tercer parrafo".
-  if (genero !== 'f' && (n === 1 || n === 3)) return ORDINALES[n - 1]
-  return ORDINALES[n - 1] + (genero === 'f' ? 'a' : 'o')
+  return ES.ordinal(n, genero)
 }
+
+// El idioma en el que se arman los nombres. tipo sigue siendo el identificador del codigo.
+const idiomaDeOpciones = (opciones) => opciones?.idioma || ES
 
 function etiqueta(el) {
   return String(el.tagName || '').toUpperCase()
@@ -214,13 +215,13 @@ function filasDe(tabla) {
 }
 
 /** "celda 2 de la fila 3 de la tabla": el lugar de una celda, sin su texto. */
-function lugarDeCelda(celda) {
+function lugarDeCelda(celda, idioma) {
   const fila = celda.parentElement
   const columna = fila ? Array.from(fila.children).filter((c) => CELDAS.has(etiqueta(c))).indexOf(celda) + 1 : 1
   let tabla = fila
   while (tabla && etiqueta(tabla) !== 'TABLE') tabla = tabla.parentElement
   const numeroDeFila = tabla && fila ? filasDe(tabla).indexOf(fila) + 1 : 1
-  return `celda ${columna} de la fila ${numeroDeFila} de la tabla`
+  return idioma.nombre.celda(columna, numeroDeFila)
 }
 
 /** El texto de un rotulo sin lo que hay adentro de sus campos (las opciones de un selector son datos). */
@@ -315,15 +316,17 @@ function encabezadoDe(el) {
  * si no, por su posicion entre los iguales y la seccion que lo contiene.
  */
 function nombreDeContenedor(el, opciones = {}) {
-  const { tipo, genero } = tipoDe(el)
+  const { tipo: id, genero } = tipoDe(el)
+  const idioma = idiomaDeOpciones(opciones)
+  const tipo = idioma.tipos[id]
   // Con ingreso el titulo de adentro puede ser un dato (el nombre de un cliente): vale solo el aria-label.
   const propio = colapsar(atributo(el, 'aria-label')) || (opciones.sinDatos && !esDeLaInterfaz(el) ? '' : encabezadoDe(el))
-  if (propio) return `${tipo} ${textoCorto(propio, LARGO_SECCION)}`
+  if (propio) return idioma.nombre.contenedor(tipo, textoCorto(propio, LARGO_SECCION))
   const { indice, total } = indiceEntreIguales(el)
-  let base = total > 1 ? `${ordinal(indice, genero)} ${tipo}` : tipo
-  if (total === 1 && el.id && tipo !== 'cabecera' && tipo !== 'pie') base = `${tipo} ${el.id}`
+  let base = total > 1 ? idioma.nombre.posicion(idioma.ordinal(indice, genero), tipo) : tipo
+  if (total === 1 && el.id && id !== 'cabecera' && id !== 'pie') base = idioma.nombre.conId(tipo, el.id)
   const seccion = seccionDe(el, opciones)
-  return seccion ? `${base} ${deArticulo(seccion.nombre)}` : base
+  return seccion ? idioma.nombre.de(base, seccion.nombre) : base
 }
 
 /** La seccion que contiene al elemento, con su nombre. null si no hay (main y body no cuentan). */
@@ -365,31 +368,35 @@ export function referencia(el, opciones = {}) {
  * Con opciones.sinDatos, una celda de datos se nombra por su lugar: "celda 2 de la fila 3 de la tabla".
  */
 export function nombreLegible(el, opciones = {}) {
-  const { tipo, genero } = tipoDe(el)
-  if (SECCIONES.has(etiqueta(el))) return nombreDeContenedor(el, opciones)
-  if (CELDAS.has(etiqueta(el)) && esDato(el, opciones)) return lugarDeCelda(el)
+  return nombrar(el, opciones).nombre
+}
+
+/**
+ * El nombre y si es generico: un bloque sin nada que lo distinga de sus hermanos ("bloque Hola",
+ * "bloque de la pagina"). Un hijo no se ubica por un padre generico: se ubica por la seccion.
+ * @returns {{ nombre: string, generico: boolean }}
+ */
+function nombrar(el, opciones) {
+  const { tipo: id, genero } = tipoDe(el)
+  if (SECCIONES.has(etiqueta(el))) return { nombre: nombreDeContenedor(el, opciones), generico: false }
+  const idioma = idiomaDeOpciones(opciones)
+  if (CELDAS.has(etiqueta(el)) && esDato(el, opciones)) return { nombre: lugarDeCelda(el, idioma), generico: false }
+  const tipo = idioma.tipos[id]
   const texto = textoPropio(el, opciones)
-  if (texto && !CONTENEDORES.has(tipo)) {
-    const corto = textoCorto(texto)
-    return CON_COMILLAS.has(tipo) ? `${tipo} "${corto}"` : `${tipo} ${corto}`
+  if (texto && !CONTENEDORES.has(id)) {
+    return { nombre: idioma.nombre.conTexto(tipo, textoCorto(texto), CON_COMILLAS.has(id)), generico: id === 'bloque' }
   }
   // Sin texto: por posicion entre los iguales y por donde esta.
   const { indice, total } = indiceEntreIguales(el)
-  const base = total > 1 ? `${ordinal(indice, genero)} ${tipo}` : tipo
+  const base = total > 1 ? idioma.nombre.posicion(idioma.ordinal(indice, genero), tipo) : tipo
+  const generico = id === 'bloque' && total <= 1
   const padre = el.parentElement
   const tagPadre = padre ? etiqueta(padre) : ''
   if (padre && tagPadre !== 'BODY' && tagPadre !== 'MAIN' && tagPadre !== 'HTML' && !SECCIONES.has(tagPadre)) {
-    const nombrePadre = nombreLegible(padre, opciones)
-    if (nombrePadre && !nombrePadre.startsWith('bloque')) return `${base} ${deArticulo(nombrePadre)}`
+    const delPadre = nombrar(padre, opciones)
+    if (delPadre.nombre && !delPadre.generico) return { nombre: idioma.nombre.de(base, delPadre.nombre), generico }
   }
   const seccion = seccionDe(el, opciones)
-  if (seccion) return `${base} ${deArticulo(seccion.nombre)}`
-  return `${base} de la pagina`
-}
-
-/** "de la tabla", "del formulario Activar", "del septimo bloque": la preposicion con su articulo. */
-function deArticulo(nombre) {
-  const primera = nombre.split(' ')[0]
-  const femeninos = new Set(['seccion', 'tarjeta', 'cabecera', 'columna', 'lista', 'tabla', 'fila', 'celda', 'cita', 'figura', 'ventana', 'imagen', 'etiqueta', 'primera', 'segunda', 'tercera', 'cuarta', 'quinta', 'sexta', 'septima', 'octava', 'novena', 'decima'])
-  return (femeninos.has(primera) ? 'de la ' : 'del ') + nombre
+  if (seccion) return { nombre: idioma.nombre.de(base, seccion.nombre), generico }
+  return { nombre: idioma.nombre.deLaPagina(base), generico }
 }

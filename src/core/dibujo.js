@@ -3,6 +3,7 @@
 // abajo (D18): si la ventana cambia de ancho, el dibujo sigue saliendo del mismo campo.
 
 import { cita, limpiarNota } from './texto.js'
+import { ES } from './idioma/es.js'
 
 export const FORMAS = Object.freeze(['lapiz', 'caja', 'flecha', 'nota'])
 
@@ -20,19 +21,13 @@ export function desanclar(rect, ancla) {
   return { x: rect.left + ancla.fx * rect.width, y: rect.top + ancla.fy * rect.height }
 }
 
-const ZONAS = [
-  ['arriba a la izquierda', 'arriba', 'arriba a la derecha'],
-  ['a la izquierda', 'en el centro', 'a la derecha'],
-  ['abajo a la izquierda', 'abajo', 'abajo a la derecha'],
-]
-
 function tercio(f) {
   return f < 1 / 3 ? 0 : f > 2 / 3 ? 2 : 1
 }
 
 /** En cual de las nueve zonas del elemento cae el punto. Fuera del elemento cuenta como el borde. */
-export function lugarEn(ancla) {
-  return ZONAS[tercio(ancla.fy)][tercio(ancla.fx)]
+export function lugarEn(ancla, idioma = ES) {
+  return idioma.dibujo.zonas[tercio(ancla.fy)][tercio(ancla.fx)]
 }
 
 /** Dos esquinas, en cualquier orden, como { x, y, ancho, alto }. */
@@ -83,42 +78,43 @@ function centroDe(anclas) {
   return { fx: (Math.min(...fxs) + Math.max(...fxs)) / 2, fy: (Math.min(...fys) + Math.max(...fys)) / 2 }
 }
 
-export function datosDeFlecha(desde, elementoHasta, hasta, nota) {
-  return { forma: 'flecha', desde: { lugar: lugarEn(desde) }, hasta: { elemento: elementoHasta, lugar: lugarEn(hasta) }, nota: limpiarNota(nota) }
+export function datosDeFlecha(desde, elementoHasta, hasta, nota, idioma = ES) {
+  return { forma: 'flecha', desde: { lugar: lugarEn(desde, idioma) }, hasta: { elemento: elementoHasta, lugar: lugarEn(hasta, idioma) }, nota: limpiarNota(nota) }
 }
 
-export function datosDeCaja(a, b, nota) {
+export function datosDeCaja(a, b, nota, idioma = ES) {
   return {
     forma: 'caja',
-    lugar: lugarEn(centroDe([a, b])),
+    lugar: lugarEn(centroDe([a, b]), idioma),
     cubre: { ancho: pct(Math.abs(a.fx - b.fx)), alto: pct(Math.abs(a.fy - b.fy)) },
     nota: limpiarNota(nota),
   }
 }
 
-export function datosDeTrazo(anclas, nota) {
-  return { forma: 'lapiz', lugar: lugarEn(centroDe(anclas)), puntos: anclas.length, nota: limpiarNota(nota) }
+export function datosDeTrazo(anclas, nota, idioma = ES) {
+  return { forma: 'lapiz', lugar: lugarEn(centroDe(anclas), idioma), puntos: anclas.length, nota: limpiarNota(nota) }
 }
 
-export function datosDeNota(ancla, texto) {
-  return { forma: 'nota', lugar: lugarEn(ancla), nota: limpiarNota(texto) }
+export function datosDeNota(ancla, texto, idioma = ES) {
+  return { forma: 'nota', lugar: lugarEn(ancla, idioma), nota: limpiarNota(texto) }
 }
 
-/** Una linea en castellano para un dibujo. nombre es el del elemento que queda abajo (donde sale, si es flecha). */
-export function describirDibujo(nombre, d) {
-  const conNota = d?.nota ? `, con la nota ${cita(d.nota)}` : ''
+/** Una linea para un dibujo. nombre es el del elemento que queda abajo (donde sale, si es flecha). */
+export function describirDibujo(nombre, d, idioma = ES) {
+  const f = idioma.dibujo
+  const conNota = d?.nota ? f.conNota(cita(d.nota)) : ''
   switch (d?.forma) {
     case 'flecha':
-      return `Flecha de ${nombre} a ${d.hasta?.elemento?.nombre || 'otro lugar de la pagina'}${conNota}`
+      return f.flecha(nombre, d.hasta?.elemento?.nombre || f.otroLugar, conNota)
     case 'caja': {
       const entera = (d.cubre?.ancho ?? 0) >= 90 && (d.cubre?.alto ?? 0) >= 90
-      return entera ? `Caja alrededor de ${nombre}${conNota}` : `Caja sobre una parte de ${nombre} (${d.lugar})${conNota}`
+      return entera ? f.cajaEntera(nombre, conNota) : f.cajaParte(nombre, d.lugar, conNota)
     }
     case 'lapiz':
-      return `Trazo a mano sobre ${nombre} (${d.lugar})${conNota}`
+      return f.lapiz(nombre, d.lugar, conNota)
     case 'nota':
-      return `Nota ${cita(d.nota)} sobre ${nombre} (${d.lugar})`
+      return f.nota(cita(d.nota), nombre, d.lugar)
     default:
-      return `Dibujo sobre ${nombre}`
+      return f.otro(nombre)
   }
 }
