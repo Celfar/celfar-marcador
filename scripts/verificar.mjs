@@ -73,6 +73,18 @@ function correr(cmd, argumentos, extra = {}) {
 }
 const ultimas = (texto, n = 12) => texto.trim().split(/\r?\n/).slice(-n);
 
+// De la salida de node:test, cada test que fallo con las lineas de su error. Sin esto, con cientos
+// de tests el final de la salida solo trae el conteo y no se sabe cual fue.
+const testsQueFallaron = (texto, porTest = 14, tope = 70) => {
+  const lineas = texto.split(/\r?\n/);
+  const fuera = [];
+  for (let i = 0; i < lineas.length && fuera.length < tope; i++) {
+    if (!/^\s*(?:not ok \d+|✖)/.test(lineas[i])) continue;
+    fuera.push(...lineas.slice(i, i + porTest), '...');
+  }
+  return fuera.slice(0, tope);
+};
+
 const ok = (detalle = []) => ({ estado: 'ok', detalle });
 const falla = (detalle) => ({ estado: 'falla', detalle: [].concat(detalle) });
 const aviso = (detalle) => ({ estado: 'aviso', detalle: [].concat(detalle) });
@@ -169,8 +181,9 @@ function pasoTests() {
   if (problemas.length) return falla(problemas);
   const r = correr('npm', ['run', 'test', '--silent']);
   const n = (rx) => { const m = r.salida.match(rx); return m ? Number(m[1]) : null; };
-  const total = n(/ℹ tests (\d+)/), fallaron = n(/ℹ fail (\d+)/), salteados = n(/ℹ skipped (\d+)/), pendientes = n(/ℹ todo (\d+)/);
-  if (r.codigo !== 0) return falla(ultimas(r.salida, 30));
+  // El corredor escribe "ℹ tests N" en una terminal y "# tests N" (TAP) cuando no hay terminal, como en el CI.
+  const total = n(/(?:ℹ|#) tests (\d+)/), fallaron = n(/(?:ℹ|#) fail (\d+)/), salteados = n(/(?:ℹ|#) skipped (\d+)/), pendientes = n(/(?:ℹ|#) todo (\d+)/);
+  if (r.codigo !== 0) return falla([...testsQueFallaron(r.salida), ...ultimas(r.salida, 12)]);
   const minimo = cfg.minTests ?? 1;
   if (total !== null && total < minimo) return falla([`corrieron ${total} tests y el piso es ${minimo}`]);
   const notas = total !== null ? [`${total} tests, ${fallaron ?? 0} fallan`] : ['paso (sin conteo: el corredor no es node:test)'];
