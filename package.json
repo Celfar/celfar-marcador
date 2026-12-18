@@ -1,6 +1,6 @@
 {
   "name": "marcador",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Mark UI changes on any web page or Electron app and hand them to your coding agent.",
   "keywords": [
     "ai",

@@ -58,17 +58,24 @@ async function esperarPagina(puerto) {
 
 /**
  * Borra la carpeta del perfil temporal. Los procesos del navegador pueden tardar unos segundos en
- * soltarla (mas con la maquina cargada): se insiste hasta unos 8 segundos antes de dejarla.
+ * soltarla (mas con la maquina cargada), y alguno que todavia no termino puede volver a crearla
+ * despues de borrada. Por eso se da por borrada recien cuando falta dos veces seguidas, y se
+ * insiste hasta unos 9 segundos antes de dejarla.
  */
-async function borrarPerfil(perfil) {
-  for (let intento = 0; intento < 25; intento++) {
-    try {
-      rmSync(perfil, { recursive: true, force: true })
-      if (!existsSync(perfil)) return
-    } catch {
-      // todavia la tiene tomada: se espera y se prueba de nuevo
+export async function borrarPerfil(perfil, { pausaMs = 250, intentos = 36 } = {}) {
+  let faltaba = 0
+  for (let intento = 0; intento < intentos; intento++) {
+    if (existsSync(perfil)) {
+      faltaba = 0
+      try {
+        rmSync(perfil, { recursive: true, force: true })
+      } catch {
+        // todavia la tiene tomada: se espera y se prueba de nuevo
+      }
+    } else if (++faltaba >= 2) {
+      return
     }
-    await pausa(320)
+    await pausa(pausaMs)
   }
 }
 

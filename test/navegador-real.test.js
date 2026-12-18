@@ -6,9 +6,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import path from 'node:path'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { abrirNavegador, buscarNavegador } from '../src/net/navegador.js'
+import { abrirNavegador, borrarPerfil, buscarNavegador } from '../src/net/navegador.js'
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // Una pagina que hace todo lo que puede contra el marcador con HTML, estilos y scripts:
@@ -221,4 +222,26 @@ test('sin un navegador que exista, abrirNavegador falla con su codigo y no lanza
   await assert.rejects(abrirNavegador({ url: 'http://127.0.0.1:1/', raiz: RAIZ, ejecutable: path.join(RAIZ, 'no-existe', 'chrome.exe') }), (error) => /** @type {any} */ (error).codigo === 'sinNavegador')
   assert.equal(buscarNavegador('', { plataforma: 'linux', entorno: { PATH: '/usr/bin' }, existe: () => false }), null)
   assert.equal(buscarNavegador('', { plataforma: 'linux', entorno: { PATH: '/usr/bin:/opt' }, existe: (ruta) => ruta === '/opt/chromium' }), '/opt/chromium')
+})
+
+test('regresion: si un proceso que no termino vuelve a crear la carpeta del perfil, se borra de nuevo', async () => {
+  // Visto en el CI de macOS y de Linux: al cerrar, la carpeta temporal a veces seguia ahi.
+  const perfil = mkdtempSync(path.join(tmpdir(), 'marcador-prueba-'))
+  writeFileSync(path.join(perfil, 'Preferences'), '{}')
+  // Un proceso rezagado del navegador escribe en su carpeta un momento despues de borrada.
+  const rezagado = setTimeout(() => {
+    mkdirSync(path.join(perfil, 'Crashpad'), { recursive: true })
+    writeFileSync(path.join(perfil, 'Crashpad', 'settings.dat'), 'x')
+  }, 60)
+  await borrarPerfil(perfil, { pausaMs: 100 })
+  // Se espera a que el rezagado ya haya escrito: borrada antes de tiempo, la carpeta volveria.
+  await new Promise((listo) => { setTimeout(listo, 150) })
+  clearTimeout(rezagado)
+  assert.equal(existsSync(perfil), false)
+})
+
+test('borrarPerfil no espera de mas ni falla si la carpeta ya no esta', async () => {
+  const inicio = Date.now()
+  await borrarPerfil(path.join(tmpdir(), 'marcador-prueba-no-existe'), { pausaMs: 20 })
+  assert.ok(Date.now() - inicio < 1000)
 })

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- On macOS and Linux the temporary browser profile could be left behind in the temp folder after closing. Marcador now waits until it stays deleted.
+
 ## 1.0.0
 
 First public release.
