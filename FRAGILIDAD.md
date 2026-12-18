@@ -110,7 +110,23 @@ Junta modulos sacandoles `import` y `export` con expresiones regulares. Se rompe
 - **El aviso corre en cada refresco de la interfaz** (`avisarCambios` en `actualizarTodo`): compara una
   firma corta para no mandar dos veces lo mismo. Sacarla manda la lista entera en cada clic.
 
-## 9. Lo que depende del entorno
+## 9. Lo marcado y el boton de mandar (`src/core/cuaderno.js`, la ruta de cambios, `mandarAlAgente`)
+
+- **Mandar vacia la lista del marcador** (`registro.vaciar()` y `acciones.clear()`): despues de
+  mandar no se puede deshacer ni ver "como estaba" lo ya mandado. Es a proposito; si se saca el
+  vaciado, la tanda siguiente vuelve a traer los cambios viejos y el agente los aplica dos veces.
+- **Los avisos salen en fila** (`colaDeAvisos`): si se mandan en paralelo, uno viejo puede llegar
+  despues del de mandar y dejar en el cuaderno cambios que ya se entregaron.
+- **`hayComando` decide si hay boton.** Depende de la clave que deja el puente o de la funcion que
+  deja el modo navegador. Mostrar el boton sin comando vacia la lista sin que nadie la reciba.
+- **La ruta de cambios va antes que los archivos del marcador** en `manejar`, y revisa ella misma
+  quien pide. Escribir pide mismo origen y la clave; leer pide que no sea una pagina y el nombre
+  `localhost`. Aflojar cualquiera de las dos deja que una pagina lea o escriba lo marcado.
+- **En el puente con los scripts de la pagina prendidos** la pagina comparte mundo con el marcador y
+  puede leer la clave: ahi lo marcado no esta protegido de la pagina (en el modo navegador si).
+- **La primera carga tiene su propio tope** (60 segundos) y, si se pasa, la ventana queda abierta.
+
+## 10. Lo que depende del entorno
 
 - **Node 25 en Windows** se cae si se llama a `process.exit` con conexiones cerrandose: el comando
   de escritorio usa `process.exitCode`.

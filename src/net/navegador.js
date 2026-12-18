@@ -6,7 +6,8 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { candidatosDeNavegador, argumentosDeNavegador, leerPuertoActivo, expresionParaCadaPagina, leerAviso, crearCuaderno, MUNDO, AVISO } from '../core/navegador.js'
+import { candidatosDeNavegador, argumentosDeNavegador, leerPuertoActivo, expresionParaCadaPagina, MUNDO, AVISO } from '../core/navegador.js'
+import { leerAviso, crearCuaderno } from '../core/cuaderno.js'
 import { urlDeLista, urlDeVersion, urlSocketValida, valorDe } from '../core/cdp.js'
 import { pedirLista, pedirVersion, conectarSocket } from './cdp-ws.js'
 import { falla } from '../core/errores.js'
@@ -14,6 +15,8 @@ import { empaquetar } from '../../scripts/empaquetar.mjs'
 
 const ESPERA_ARRANQUE_MS = 15000
 const ESPERA_CIERRE_MS = 3000
+// La primera carga puede tardar: un servidor de desarrollo compila la pagina cuando se la piden.
+const ESPERA_PAGINA_MS = 60000
 const HOST = '127.0.0.1'
 
 const pausa = (ms) => new Promise((listo) => { setTimeout(listo, ms) })
@@ -71,15 +74,15 @@ async function borrarPerfil(perfil) {
  * - evaluar(expresion): corre algo en el mundo del marcador de la pagina abierta;
  * - termino: promesa que se cumple cuando la persona cierra la ventana;
  * - cerrar(): cierra el navegador y borra el perfil temporal. Se puede llamar mas de una vez.
- * @param {{ url: string, raiz: string, idioma?: string, privado?: boolean, sinVentana?: boolean, ejecutable?: string, alCambiar?: (todo: any) => void }} opciones
+ * cuaderno: donde se guarda lo marcado; si no se pasa, se crea uno.
+ * @param {{ url: string, raiz: string, idioma?: string, privado?: boolean, sinVentana?: boolean, ejecutable?: string, alCambiar?: (todo: any) => void, cuaderno?: any }} opciones
  */
-export async function abrirNavegador({ url, raiz, idioma = 'en', privado = false, sinVentana = false, ejecutable = '', alCambiar = () => {} }) {
+export async function abrirNavegador({ url, raiz, idioma = 'en', privado = false, sinVentana = false, ejecutable = '', alCambiar = () => {}, cuaderno = crearCuaderno() }) {
   const programa = buscarNavegador(ejecutable)
   if (!programa) throw falla('sinNavegador')
 
   const perfil = mkdtempSync(path.join(tmpdir(), 'marcador-'))
   const proceso = spawn(programa, argumentosDeNavegador(perfil, { sinVentana }), { stdio: 'ignore' })
-  const cuaderno = crearCuaderno()
   let puerto = null
   let sesion = null
   let marco = null // el marco principal de la pestana
@@ -153,7 +156,10 @@ export async function abrirNavegador({ url, raiz, idioma = 'en', privado = false
     await sesion.pedir('Runtime.addBinding', { name: AVISO, executionContextName: MUNDO })
     const config = { scripts: true, ingreso: privado, idioma: idioma === 'es' ? 'es' : 'en' }
     await sesion.pedir('Page.addScriptToEvaluateOnNewDocument', { source: expresionParaCadaPagina(config, empaquetar(raiz)), worldName: MUNDO })
-    await sesion.pedir('Page.navigate', { url })
+    await sesion.pedir('Page.navigate', { url }, { esperaMs: ESPERA_PAGINA_MS }).catch((error) => {
+      // Si la pagina tarda mas que eso, la ventana queda abierta igual: el marcador entra cuando cargue.
+      if (/** @type {any} */ (error)?.codigo !== 'noContesto') throw error
+    })
   } catch (error) {
     await cerrar()
     throw error

@@ -176,11 +176,29 @@ test('mensajeDe lo dice en el idioma pedido; un error sin codigo sale tal cual',
 })
 
 test('cada error tiene texto en los dos idiomas con los mismos datos', () => {
-  const datos = { comando: 'x', comandos: ['a', 'b'], clave: '--x', url: 'http://127.0.0.1:9333/json', cuantas: 2, archivo: 'a.png', ventana: 'App', host: 'otra', puerto: 80, metodo: 'Page.navigate', ms: 12000, estado: 404, version: '18.0.0', direccion: 'algo', desde: 8900, hasta: 8920 }
+  const datos = { comando: 'x', comandos: ['a', 'b'], clave: '--x', url: 'http://127.0.0.1:9333/json', cuantas: 2, archivo: 'a.png', ventana: 'App', host: 'otra', puerto: 80, metodo: 'Page.navigate', ms: 12000, estado: 404, version: '18.0.0', direccion: 'algo', desde: 8900, hasta: 8920, valor: 'x' }
   for (const codigo of Object.keys(ES.cli.errores)) {
     const es = ES.cli.errores[codigo](datos)
     const en = EN.cli.errores[codigo](datos)
     assert.ok(es && en && es !== en, codigo)
     assert.doesNotMatch(es + en, /undefined/, codigo)
   }
+})
+
+test('changes pide lo marcado: puerto, espera y formato', () => {
+  assert.deepEqual(leerComando(['changes']), { tipo: 'cambios', puerto: null, esperar: 0, json: false, idioma: 'en' })
+  assert.deepEqual(leerComando(['changes', '--wait', '30', '--port', '8905', '--json', '--lang', 'es']), { tipo: 'cambios', puerto: 8905, esperar: 30, json: true, idioma: 'es' })
+  assert.equal(leerComando(['changes'], { MARCADOR_LANG: 'es' }).idioma, 'es')
+  assert.equal(leerComando(['changes', '--wait', '1']).esperar, 1)
+  assert.equal(leerComando(['changes', '--wait', '50']).esperar, 50)
+  assert.equal(codigoDe(() => leerComando(['changes', '--wait', '0'])), 'esperaMala')
+  assert.equal(codigoDe(() => leerComando(['changes', '--wait', '51'])), 'esperaMala')
+  assert.equal(codigoDe(() => leerComando(['changes', '--wait', '2.5'])), 'esperaMala')
+  assert.equal(codigoDe(() => leerComando(['changes', '--wait', 'mucho'])), 'esperaMala')
+  assert.equal(codigoDe(() => leerComando(['changes', '--wait'])), 'faltaValor')
+  assert.equal(codigoDe(() => leerComando(['changes', '--port', '80'])), 'puertoMalo')
+  assert.equal(codigoDe(() => leerComando(['changes', 'example.org'])), 'noEntiendo')
+  assert.equal(codigoDe(() => leerComando(['changes', '--raro'])), 'noEntiendo')
+  assert.equal(mensajeDe(falla('esperaMala', { valor: '99' }), EN), '--wait takes seconds, from 1 to 50, not "99"')
+  assert.equal(mensajeDe(falla('sinMarcador', { desde: 8900, hasta: 8919 }), EN), 'No marker is open (tried ports 8900 to 8919). Open one with: marcador <address>')
 })

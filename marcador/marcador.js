@@ -11,6 +11,7 @@ import {
 } from './core/dibujo.js'
 import { limpiarNota, unaLinea } from './core/texto.js'
 import { idiomaDe } from './core/idioma/index.js'
+import { conEncabezado } from './core/cuaderno.js'
 
 // Inyectado desde afuera (programa de escritorio, src/escritorio.js) trae su configuracion en
 // window.__marcadorConfig y sus estilos en window.__marcadorCss. Servido por el puente, las lee del HTML.
@@ -43,6 +44,12 @@ const SIN_DATOS = { sinDatos: conIngreso, idioma }
 // Tampoco la busqueda de la direccion (?buscar=un+nombre): con ingreso la pagina se anota sin ella.
 const paginaOriginal = unaLinea(conIngreso ? paginaCompleta.replace(/\?[^#]*/, '') : paginaCompleta, 500)
 
+// Hay un comando escuchando cuando alguien dejo por donde avisarle: el modo navegador deja
+// window.__marcadorAlCambiar y el puente arrancado por el comando deja una clave en el HTML.
+// Sin comando (el marcador servido a mano) no hay boton de mandar: los cambios se leen con exportar().
+const claveDelPuente = metaDe('clave')?.content || ''
+const hayComando = typeof ventana.__marcadorAlCambiar === 'function' || Boolean(claveDelPuente)
+
 const registro = crearRegistro({ idioma })
 const acciones = new Map() // n del cambio -> { deshacer, rehacer }
 const estado = {
@@ -56,6 +63,8 @@ const estado = {
   editando: null,
   comoEstaba: false,
   guardado: true,
+  aviso: '', // lo ultimo que se le dijo a la persona en el panel (mandado, copiado, no se pudo)
+  avisoCon: 0, // cuantos cambios habia cuando se dijo: con otro numero el aviso ya no vale
 }
 
 // ---------- utilidades de DOM ----------
@@ -920,6 +929,15 @@ function montarBarra() {
     actualizarCaja()
   }, T.barraTitulo)
   barra.append(estadoEl, ui.sitio, modos, ui.dibujar, crear('span', 'mk-espacio'), ui.cuenta, ui.deshacer, ui.comoEstaba, ui.correr, ui.guardar)
+  if (hayComando) {
+    if (ventana.navigator?.clipboard?.writeText) {
+      ui.copiar = boton(T.copiar, copiarParaElAgente, T.copiarTitulo)
+      barra.append(ui.copiar)
+    }
+    ui.mandar = boton(T.mandar, mandarAlAgente, T.mandarTitulo)
+    ui.mandar.classList.add('mk-principal')
+    barra.append(ui.mandar)
+  }
   document.body.append(barra)
 }
 
@@ -939,6 +957,8 @@ function actualizarBarra() {
   ui.cuenta.textContent = T.cambios(n)
   ui.deshacer.disabled = n === 0 || estado.comoEstaba
   ui.guardar.disabled = n === 0 || estado.comoEstaba
+  if (ui.copiar) ui.copiar.disabled = n === 0 || estado.comoEstaba
+  if (ui.mandar) ui.mandar.disabled = estado.comoEstaba
   ui.comoEstaba.disabled = n === 0
   ui.comoEstaba.textContent = estado.comoEstaba ? T.comoQuedo : T.comoEstaba
   ui.comoEstaba.classList.toggle('mk-activo', estado.comoEstaba)
@@ -1251,7 +1271,8 @@ function actualizarPanel() {
 function actualizarLista() {
   const cambios = registro.lista()
   ui.lista.replaceChildren()
-  ui.listaVacia.textContent = (cambios.length ? '' : T.todaviaNada) + T.alTerminar
+  if (estado.aviso && cambios.length !== estado.avisoCon) estado.aviso = ''
+  ui.listaVacia.textContent = estado.aviso || (cambios.length ? '' : T.todaviaNada) + (hayComando ? T.alTerminarConBoton : T.alTerminar)
   const ultimos = cambios.slice(-8)
   const anteriores = cambios.length - ultimos.length
   ui.listaAntes.hidden = anteriores === 0
@@ -1319,21 +1340,80 @@ function actualizarTodo() {
 // exportar(), sin cerrar el dibujo que se este haciendo.
 let ultimoAviso = ''
 
+// Los avisos salen de a uno y en orden: uno viejo no puede llegar despues de uno nuevo.
+let colaDeAvisos = Promise.resolve(false)
+
+/** Como esta la lista ahora, con la forma que espera el comando. */
+function estadoParaAvisar(extra = {}) {
+  const m = meta()
+  return { json: registro.aJson(m), md: registro.aMarkdown(m), cambios: registro.lista().length, sitio, pagina: paginaOriginal, ...extra }
+}
+
+/** Le entrega un estado al comando. Devuelve una promesa de true si lo recibio. */
+function entregar(aviso) {
+  const paso = async () => {
+    const avisar = ventana.__marcadorAlCambiar
+    if (typeof avisar === 'function') return avisar(aviso) === true
+    if (!claveDelPuente) return false
+    const respuesta = await fetch('/_marcador/cambios', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-marcador-clave': claveDelPuente },
+      body: JSON.stringify(aviso),
+    })
+    return respuesta.ok
+  }
+  colaDeAvisos = colaDeAvisos.then(paso, paso).catch(() => false)
+  return colaDeAvisos
+}
+
 function avisarCambios() {
-  const avisar = ventana.__marcadorAlCambiar
-  if (typeof avisar !== 'function') return
+  if (!hayComando) return
   const lista = registro.lista()
   const ultimo = lista[lista.length - 1]
   const firma = `${lista.length}|${ultimo?.n ?? ''}|${ultimo?.hora ?? ''}`
   if (firma === ultimoAviso) return
   ultimoAviso = firma
+  // Lo que ya tiene el comando no se pierde al recargar: no hace falta el cartel de cambios sin guardar.
+  entregar(estadoParaAvisar()).then((entregado) => {
+    if (entregado && firma === ultimoAviso) estado.guardado = true
+  })
+}
+
+/** Dice algo en el panel, donde esta la lista. Se va solo cuando la lista cambia. */
+function decir(texto) {
+  estado.aviso = texto
+  estado.avisoCon = registro.lista().length
+  actualizarLista()
+}
+
+/** Le pasa lo marcado al agente y empieza la lista de nuevo. Lo marcado queda a la vista en la pagina. */
+async function mandarAlAgente() {
+  if (estado.comoEstaba) return
+  confirmarPendiente()
+  const cuantos = registro.lista().length
+  if (cuantos === 0) return decir(T.nadaParaMandar)
+  ui.mandar.disabled = true
+  const entregado = await entregar(estadoParaAvisar({ enviado: true }))
+  ui.mandar.disabled = false
+  if (!entregado) return decir(T.noSePudoMandar)
+  terminarEdicion()
+  registro.vaciar()
+  acciones.clear()
+  estado.guardado = true
+  seleccionar(null)
+  actualizarTodo()
+  decir(T.mandado(cuantos))
+}
+
+/** Copia la lista con su encabezado, para pegarla en el chat del agente. */
+async function copiarParaElAgente() {
+  confirmarPendiente()
+  if (registro.vacio()) return decir(T.nadaParaMandar)
   try {
-    const m = meta()
-    const entregado = avisar({ json: registro.aJson(m), md: registro.aMarkdown(m), cambios: lista.length, sitio, pagina: paginaOriginal })
-    // Lo que ya tiene el comando no se pierde al recargar: no hace falta el cartel de cambios sin guardar.
-    if (entregado === true) estado.guardado = true
+    await ventana.navigator.clipboard.writeText(conEncabezado(registro.aMarkdown(meta()), idioma))
+    decir(T.copiado)
   } catch {
-    // el aviso es un extra: si falla, el marcador sigue andando
+    decir(T.noSePudoCopiar)
   }
 }
 

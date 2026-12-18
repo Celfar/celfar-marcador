@@ -62,14 +62,16 @@ export function crearSesion(enviar, { esperaMs = ESPERA_POR_DEFECTO_MS, alEvento
   let siguiente = 0
   let roto = null
 
-  function pedir(method, params = {}) {
+  /** opciones.esperaMs cambia el tope para ese pedido solo (una pagina que tarda en cargar). */
+  function pedir(method, params = {}, opciones = {}) {
     if (roto) return Promise.reject(roto)
     const id = ++siguiente
+    const tope = opciones.esperaMs ?? esperaMs
     return new Promise((resolver, rechazar) => {
       const reloj = setTimeout(() => {
         esperando.delete(id)
-        rechazar(falla('noContesto', { metodo: method, ms: esperaMs }))
-      }, esperaMs)
+        rechazar(falla('noContesto', { metodo: method, ms: tope }))
+      }, tope)
       esperando.set(id, { resolver, rechazar, reloj })
       try {
         enviar(JSON.stringify({ id, method, params }))

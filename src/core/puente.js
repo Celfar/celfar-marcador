@@ -140,7 +140,9 @@ export function reescribirHtml(html, ctx) {
     `<link rel="stylesheet" href="${pm}/marcador.css">` +
     `<meta name="marcador-scripts" content="${ctx.conScripts ? '1' : '0'}">` +
     `<meta name="marcador-ingreso" content="${ctx.conIngreso ? '1' : '0'}">` +
-    `<meta name="marcador-idioma" content="${ctx.idioma === 'es' ? 'es' : 'en'}">`
+    `<meta name="marcador-idioma" content="${ctx.idioma === 'es' ? 'es' : 'en'}">` +
+    // Con un comando escuchando, la clave con la que el marcador le entrega los cambios.
+    (ctx.clave ? `<meta name="marcador-clave" content="${escaparHtml(ctx.clave)}">` : '')
   const cuerpo = `<script type="module" src="${pm}/marcador.js"></script>`
 
   // Las marcas van primero que todo (despues del doctype) y el marcador al final de todo: asi nada de

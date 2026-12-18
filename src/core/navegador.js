@@ -1,14 +1,12 @@
 // Modo navegador: el comando abre Chrome, Edge o Brave con un perfil temporal y mete el marcador en
 // la pagina real por el puerto de depuracion (lo mismo que se hace con un programa Electron).
 // Aca esta lo que se puede decidir sin tocar la PC: donde buscar el navegador, con que argumentos
-// se lanza, que se evalua en cada pagina y como se guardan los cambios que la pagina va avisando.
+// se lanza y que se evalua en cada pagina. Lo que la pagina avisa se guarda en core/cuaderno.js.
 
 // El marcador corre en un mundo aislado con este nombre: los scripts de la pagina no lo ven ni lo tocan.
 export const MUNDO = 'marcador'
 // La funcion por la que el marcador le avisa sus cambios al comando. Existe solo en ese mundo.
 export const AVISO = '__marcadorAvisar'
-// Tope de lo que se acepta en un aviso: la lista de cambios de una pagina no pasa de esto.
-const AVISO_MAX = 2 * 1024 * 1024
 
 const WINDOWS = [
   ['PROGRAMFILES', 'Google/Chrome/Application/chrome.exe'],
@@ -100,59 +98,4 @@ ${codigo}
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', arrancar, { once: true })
   else arrancar()
 })()`
-}
-
-const texto = (valor, tope) => (typeof valor === 'string' && valor.length <= tope ? valor : null)
-
-/**
- * Lo que aviso el marcador, ya revisado: { cambios, md, json, pagina, sitio }. null si no tiene la
- * forma esperada o es mas grande de lo que puede ser una lista de cambios.
- */
-export function leerAviso(carga) {
-  if (typeof carga !== 'string' || carga.length > AVISO_MAX) return null
-  let dato
-  try {
-    dato = JSON.parse(carga)
-  } catch {
-    return null
-  }
-  if (!dato || typeof dato !== 'object' || Array.isArray(dato)) return null
-  const md = texto(dato.md, AVISO_MAX)
-  const json = texto(dato.json, AVISO_MAX)
-  if (!Number.isInteger(dato.cambios) || dato.cambios < 0 || md === null || json === null) return null
-  return { cambios: dato.cambios, md, json, pagina: texto(dato.pagina, 2000) ?? '', sitio: texto(dato.sitio, 2000) ?? '' }
-}
-
-/**
- * El cuaderno del comando: guarda lo ultimo que aviso la pagina abierta y, cuando la pagina se
- * recarga o se va a otra, lo que tenia marcado la anterior. Asi una recarga no pierde la lista.
- */
-export function crearCuaderno() {
-  let actual = null
-  let anteriores = []
-
-  /** La pagina abierta aviso como quedo su lista (ya pasada por leerAviso). */
-  function anotar(estado) {
-    actual = estado
-  }
-
-  /** Empezo un documento nuevo: lo marcado en el anterior queda guardado. */
-  function paginaNueva() {
-    if (actual && actual.cambios > 0) anteriores.push(actual)
-    actual = null
-  }
-
-  /** Todo lo marcado hasta ahora, de la pagina mas vieja a la abierta. */
-  function leer() {
-    const paginas = [...anteriores, ...(actual && actual.cambios > 0 ? [actual] : [])]
-    return { cambios: paginas.reduce((suma, p) => suma + p.cambios, 0), md: paginas.map((p) => p.md.trim()).join('\n\n'), paginas }
-  }
-
-  /** Olvida todo (cuando lo marcado ya se entrego). */
-  function vaciar() {
-    actual = null
-    anteriores = []
-  }
-
-  return { anotar, paginaNueva, leer, vaciar }
 }

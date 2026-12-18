@@ -73,6 +73,32 @@ function leerDesktop(resto, entorno) {
   return { tipo: 'desktop', argv: [comando, ...salida, ...(dicho ? ['--idioma', idioma] : [])], idioma }
 }
 
+function puertoDe(valor) {
+  const puerto = Number(valor)
+  if (!/^\d+$/.test(valor) || puerto < 1024 || puerto > 65535) throw falla('puertoMalo', { puerto: valor })
+  return puerto
+}
+
+/** "marcador changes": lo marcado, para el agente. --wait espera a que la persona mande algo nuevo. */
+function leerCambios(resto, entorno) {
+  let idioma = idiomaValido(entorno.MARCADOR_LANG)
+  let puerto = null
+  let esperar = 0
+  let json = false
+  for (let i = 0; i < resto.length; i++) {
+    const parte = resto[i]
+    if (parte === '--json') json = true
+    else if (parte === '--lang') idioma = idiomaValido(valorDe(resto, i++))
+    else if (parte === '--port') puerto = puertoDe(valorDe(resto, i++))
+    else if (parte === '--wait') {
+      const valor = valorDe(resto, i++)
+      esperar = Number(valor)
+      if (!/^\d+$/.test(valor) || esperar < 1 || esperar > 50) throw falla('esperaMala', { valor })
+    } else throw falla('noEntiendo', { clave: parte })
+  }
+  return { tipo: 'cambios', puerto, esperar, json, idioma }
+}
+
 /**
  * Que pide la linea de comandos. entorno son las variables de entorno (para MARCADOR_LANG).
  * Lanza un error con codigo si algo no se entiende.
@@ -82,6 +108,7 @@ function leerDesktop(resto, entorno) {
  */
 export function leerComando(argv, entorno = {}) {
   if (argv[0] === 'desktop') return leerDesktop(argv.slice(1), entorno)
+  if (argv[0] === 'changes') return leerCambios(argv.slice(1), entorno)
   let idioma = idiomaValido(entorno.MARCADOR_LANG)
   let puerto = null
   let abrirNavegador = true
@@ -100,9 +127,7 @@ export function leerComando(argv, entorno = {}) {
     else if (parte === '--browser') navegador = valorDe(argv, i++)
     else if (parte === '--lang') idioma = idiomaValido(valorDe(argv, i++))
     else if (parte === '--port') {
-      const valor = valorDe(argv, i++)
-      puerto = Number(valor)
-      if (!/^\d+$/.test(valor) || puerto < 1024 || puerto > 65535) throw falla('puertoMalo', { puerto: valor })
+      puerto = puertoDe(valorDe(argv, i++))
     } else if (parte.startsWith('-') || direccion) throw falla('noEntiendo', { clave: parte })
     else {
       direccion = direccionDe(parte)

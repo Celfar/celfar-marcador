@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CONFIG } from '../src/config.js'
 import { crearServidor } from '../src/net/servidor.js'
+import { crearCuaderno } from '../src/core/cuaderno.js'
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ZE = 'http://localhost:8788'
@@ -471,4 +472,127 @@ test('si la direccion no responde, el aviso la nombra y dice que puede ser el DN
   assert.equal(r.estado, 502)
   assert.match(r.texto, /Could not load https:\/\/ejemplo\.test\//)
   assert.match(r.texto, /DNS/)
+})
+
+// ---------- lo marcado: la ruta del comando ----------
+
+const PAGINA = () => new Response('<html><head></head><body><p>hola</p></body></html>', { headers: { 'content-type': 'text/html' } })
+const AVISO = (extra = {}) => JSON.stringify({ cambios: 1, md: '1. Hide "Send" button.', json: '{}', pagina: 'https://ejemplo.test/', sitio: 'https://ejemplo.test', ...extra })
+const RUTA = '/_marcador/cambios'
+
+/** Arma el puente con un cuaderno y deja la copia de un sitio abierta. Devuelve tambien la clave que recibio el marcador. */
+async function conCuaderno(t, extra = {}) {
+  const cuaderno = crearCuaderno()
+  /** @type {Record<string, any>} */
+  const config = { ...CONFIG }
+  const servidor = crearServidor({ config, raiz, fetchFn: /** @type {any} */ (async () => PAGINA()), resolver: async () => ['93.184.216.34'], cuaderno, ...extra })
+  await new Promise((listo) => { servidor.listen(0, '127.0.0.1', () => listo(undefined)) })
+  const puerto = /** @type {import('node:net').AddressInfo} */ (servidor.address()).port
+  config.hostControl = `localhost:${puerto}`
+  config.hostContenido = `127.0.0.1:${puerto}`
+  t.after(() => new Promise((listo) => { servidor.closeAllConnections(); servidor.close(() => listo(undefined)) }))
+  await abrir(puerto, 'https://ejemplo.test/')
+  const copia = await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido', cabeceras: { 'sec-fetch-dest': 'document' } })
+  const clave = /<meta name="marcador-clave" content="([^"]+)">/.exec(copia.texto)?.[1] ?? ''
+  const mandar = (cuerpo, cabeceras = {}, en = 'contenido') =>
+    pedir(puerto, { metodo: 'POST', ruta: RUTA, en, cuerpo, cabeceras: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin', 'x-marcador-clave': clave, ...cabeceras } })
+  return { puerto, cuaderno, clave, mandar }
+}
+
+test('sin cuaderno el puente no tiene ruta de cambios ni le da una clave al marcador', async (t) => {
+  const { puerto } = await armar(t, { responder: PAGINA })
+  await abrir(puerto, 'https://ejemplo.test/')
+  const copia = await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })
+  assert.doesNotMatch(copia.texto, /marcador-clave/)
+  assert.equal((await pedir(puerto, { ruta: RUTA })).estado, 404)
+  assert.equal((await pedir(puerto, { metodo: 'POST', ruta: RUTA, cuerpo: AVISO(), cabeceras: { 'sec-fetch-site': 'same-origin' } })).estado, 404)
+})
+
+test('el marcador de la pagina abierta entrega sus cambios con la clave, y quedan en el cuaderno', async (t) => {
+  const { cuaderno, clave, mandar } = await conCuaderno(t)
+  assert.match(clave, /^[0-9a-f-]{36}$/)
+  const r = await mandar(AVISO())
+  assert.equal(r.estado, 200)
+  assert.equal(cuaderno.leer().sinMandar.cambios, 1)
+  assert.equal(cuaderno.leer().tanda, null)
+  assert.equal((await mandar(AVISO({ cambios: 2, enviado: true }))).estado, 200)
+  assert.equal(cuaderno.leer().tanda.cambios, 2)
+  // Desde el origen de control (un sitio de la PC abierto con ingreso) tambien se entrega.
+  assert.equal((await mandar(AVISO(), {}, 'control')).estado, 200)
+})
+
+test('sin la clave, con otra, o desde otro sitio, nadie escribe en el cuaderno', async (t) => {
+  const { cuaderno, mandar } = await conCuaderno(t)
+  assert.equal((await mandar(AVISO(), { 'x-marcador-clave': '' })).estado, 403)
+  assert.equal((await mandar(AVISO(), { 'x-marcador-clave': '00000000-0000-0000-0000-000000000000' })).estado, 403)
+  assert.equal((await mandar(AVISO(), { 'sec-fetch-site': 'cross-site' })).estado, 403)
+  assert.equal((await mandar(AVISO(), { 'sec-fetch-site': 'same-site' })).estado, 403)
+  assert.equal((await mandar(AVISO(), { 'sec-fetch-site': 'none' })).estado, 403)
+  // Sin la cabecera del navegador tampoco: quien escribe es siempre una pagina.
+  assert.equal((await mandar(AVISO(), { 'sec-fetch-site': '' })).estado, 403)
+  assert.deepEqual(cuaderno.leer(), { tanda: null, sinMandar: { cambios: 0, md: '', paginas: [] } })
+})
+
+test('lo que no tiene forma de lista de cambios, o es enorme, no entra', async (t) => {
+  const { cuaderno, mandar } = await conCuaderno(t)
+  assert.equal((await mandar('no es json')).estado, 400)
+  assert.equal((await mandar(JSON.stringify({ cambios: 'muchos' }))).estado, 400)
+  assert.equal((await mandar('')).estado, 400)
+  assert.equal((await mandar(JSON.stringify({ relleno: 'x'.repeat(CONFIG.avisoMaxBytes) }))).estado, 413)
+  assert.equal(cuaderno.leer().sinMandar.cambios, 0)
+})
+
+test('lo marcado lo lee el comando desde esta PC, nunca una pagina', async (t) => {
+  const { puerto, mandar } = await conCuaderno(t)
+  await mandar(AVISO({ cambios: 2, enviado: true }))
+  const r = await pedir(puerto, { ruta: RUTA })
+  assert.equal(r.estado, 200)
+  assert.match(r.cabeceras['content-type'], /application\/json/)
+  assert.match(r.cabeceras['cache-control'], /no-store/)
+  assert.equal(r.cabeceras['access-control-allow-origin'], undefined)
+  const dato = JSON.parse(r.texto)
+  assert.equal(dato.marcador, true)
+  assert.equal(dato.tanda.cambios, 2)
+  assert.equal(dato.tanda.md, '1. Hide "Send" button.')
+  assert.deepEqual(dato.sinMandar, { cambios: 0, md: '', paginas: [] })
+  // La direccion escrita a mano en el navegador tambien vale.
+  assert.equal((await pedir(puerto, { ruta: RUTA, cabeceras: { 'sec-fetch-site': 'none' } })).estado, 200)
+  // Una pagina no: ni la copia abierta, ni otro sitio, ni por el otro nombre del puente.
+  assert.equal((await pedir(puerto, { ruta: RUTA, cabeceras: { 'sec-fetch-site': 'same-origin' } })).estado, 403)
+  assert.equal((await pedir(puerto, { ruta: RUTA, cabeceras: { 'sec-fetch-site': 'cross-site' } })).estado, 403)
+  assert.equal((await pedir(puerto, { ruta: RUTA, en: 'contenido' })).estado, 403)
+  assert.equal((await pedir(puerto, { metodo: 'DELETE', ruta: RUTA })).estado, 403)
+  // Con otro nombre de host no se llega ni a la ruta.
+  assert.equal((await pedir(puerto, { ruta: RUTA, en: 'atacante.test' })).estado, 403)
+})
+
+test('quien pide puede esperar a que se mande una tanda nueva, con tope', async (t) => {
+  const { puerto, mandar } = await conCuaderno(t)
+  const antes = Date.now()
+  const sinNada = JSON.parse((await pedir(puerto, { ruta: `${RUTA}?esperar=1&desde=0` })).texto)
+  assert.equal(sinNada.tanda, null)
+  assert.ok(Date.now() - antes >= 900)
+  const espera = pedir(puerto, { ruta: `${RUTA}?esperar=20&desde=0` })
+  setTimeout(() => { mandar(AVISO({ enviado: true })) }, 300)
+  const empieza = Date.now()
+  const llego = JSON.parse((await espera).texto)
+  assert.equal(llego.tanda.numero, 1)
+  assert.ok(Date.now() - empieza < 5000)
+  // Si ya hay una mas nueva que la que se tiene, contesta en el momento.
+  const yaEsta = Date.now()
+  assert.equal(JSON.parse((await pedir(puerto, { ruta: `${RUTA}?esperar=20&desde=0` })).texto).tanda.numero, 1)
+  assert.ok(Date.now() - yaEsta < 1000)
+})
+
+test('un documento nuevo en la pestana guarda lo marcado en el anterior', async (t) => {
+  const { puerto, cuaderno, mandar } = await conCuaderno(t)
+  await mandar(AVISO({ md: 'pagina uno' }))
+  // Un recurso de la pagina (una imagen, un estilo) no es un documento nuevo.
+  await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido', cabeceras: { 'sec-fetch-dest': 'iframe' } })
+  await mandar(AVISO({ md: 'pagina uno, de nuevo' }))
+  assert.equal(cuaderno.leer().sinMandar.paginas.length, 1)
+  await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido', cabeceras: { 'sec-fetch-dest': 'document' } })
+  await mandar(AVISO({ md: 'pagina dos' }))
+  assert.equal(cuaderno.leer().sinMandar.cambios, 2)
+  assert.equal(cuaderno.leer().sinMandar.md, 'pagina uno, de nuevo\n\npagina dos')
 })

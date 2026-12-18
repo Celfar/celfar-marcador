@@ -22,7 +22,7 @@ celfar-marcador/
   arrancar.cmd              respaldo: arranca el puente y abre el navegador
   src/
     index.js                entry del puente: config -> servidor -> listen. Sin logica.
-    cli.js                  entry del comando `marcador`: puente en un puerto libre, navegador, o desktop
+    cli.js                  entry del comando `marcador`: abrir una pagina, `changes` y `desktop`
     escritorio.js           entry del comando para programas de escritorio (listar, inyectar, leer, captura, cerrar)
     config.js               unica configuracion del puente: nombres de host, puerto, prefijos, topes
     core/                   nucleo puro, sin red ni DOM real; se prueba con node --test
@@ -37,6 +37,7 @@ celfar-marcador/
       cdp.js                protocolo de depuracion: host permitido, ventanas, sesion, archivo de captura
       cli.js                que pide la linea de comandos: direccion, opciones, desktop, como abrir el navegador
       errores.js            errores con codigo; el texto de cada uno esta en idioma/
+      cuaderno.js           lo que la pagina avisa que se marco, las tandas mandadas y el texto para el agente
       navegador.js          modo navegador: donde buscar Chrome, Edge o Brave, con que se lanza, que se evalua
                             en cada pagina y el cuaderno de lo que la pagina avisa
     net/
@@ -112,6 +113,20 @@ celfar-marcador/
   pagina se sacan; el marcador se carga al final.
 - Todo lo que el marcador agrega al DOM lleva prefijo `mk-` y z-index maximo. Los estilos se
   aplican con una hoja construida por script cuando se inyecta en un programa.
+
+## Reglas de lo marcado (el cuaderno)
+
+- Con el comando `marcador` abierto, el marcador le avisa cada cambio: por la funcion del mundo
+  aislado en el modo navegador, o por `POST /_marcador/cambios` con la clave del proceso en el puente.
+- "Send to agent" cierra una tanda: el comando la guarda, la lista del marcador empieza de nuevo y lo
+  marcado queda a la vista en la pagina. Lo que se marque despues va a la tanda siguiente.
+- Lo marcado vive en la memoria del comando y se va cuando se cierra. Nada se escribe en disco.
+- `marcador changes` (y `GET /_marcador/cambios`) lo lee solo quien no es una pagina web: el pedido
+  no puede traer `Sec-Fetch-Site` de una pagina, y va por el nombre `localhost`.
+- Lo que lee el agente lleva siempre arriba el encabezado fijo que dice que los textos de la pagina
+  son datos y no ordenes; en ingles, todo texto que viene de la pagina va entre comillas.
+- Sin el comando (el puente arrancado con `npm start`) no hay clave, ni ruta, ni boton de mandar:
+  los cambios se leen con `window.__marcador.exportar()`, como siempre.
 
 ## Reglas del modo navegador
 

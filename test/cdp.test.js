@@ -227,3 +227,21 @@ test('esPng mira la firma de los primeros bytes', () => {
   assert.equal(esPng(new TextEncoder().encode('<html>hola</html>')), false)
   assert.equal(esPng(new Uint8Array(0)), false)
 })
+
+test('un pedido puede tener su propio tope, y los avisos del programa llegan a quien escucha', async () => {
+  const enviados = []
+  const avisos = []
+  const sesion = crearSesion((texto) => enviados.push(JSON.parse(texto)), { esperaMs: 5000, alEvento: (e) => avisos.push(e) })
+  await assert.rejects(sesion.pedir('Page.navigate', { url: 'http://x' }, { esperaMs: 30 }), (error) => /** @type {any} */ (error).codigo === 'noContesto' && /** @type {any} */ (error).datos.ms === 30)
+  sesion.recibir(JSON.stringify({ method: 'Page.frameNavigated', params: { frame: { id: 'A' } } }))
+  sesion.recibir(JSON.stringify({ method: 'Runtime.executionContextsCleared' }))
+  assert.deepEqual(avisos, [{ method: 'Page.frameNavigated', params: { frame: { id: 'A' } } }, { method: 'Runtime.executionContextsCleared', params: {} }])
+  // Un aviso no se confunde con una respuesta, y si quien escucha falla la sesion sigue.
+  const rota = crearSesion(() => {}, { alEvento: () => { throw new Error('se rompio el que escucha') } })
+  const pedido = rota.pedir('Runtime.evaluate')
+  rota.recibir(JSON.stringify({ method: 'Page.loadEventFired', params: {} }))
+  rota.recibir(JSON.stringify({ id: 1, result: { ok: true } }))
+  assert.deepEqual(await pedido, { ok: true })
+  // Sin nadie escuchando, un aviso no rompe nada.
+  crearSesion(() => {}).recibir(JSON.stringify({ method: 'Page.loadEventFired' }))
+})

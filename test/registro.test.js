@@ -176,3 +176,18 @@ test('el sitio y la pagina no pueden meter renglones propios en el texto', () =>
   assert.equal(renglones.filter((l) => l.startsWith('#')).length, 1)
   assert.equal(renglones.filter((l) => l.startsWith('NOTA')).length, 0)
 })
+
+test('vaciar empieza la lista de nuevo sin repetir numeros', () => {
+  const r = crearRegistro({ ahora: () => '2026-12-18T10:00:00.000Z' })
+  const el = { referencia: { ruta: 'body > button' }, nombre: 'boton Enviar' }
+  r.agregar({ elemento: el, accion: 'esconder', antes: false, despues: true })
+  r.agregar({ elemento: el, accion: 'nota', antes: '', despues: 'mas grande' })
+  assert.equal(r.lista().length, 2)
+  r.vaciar()
+  assert.equal(r.vacio(), true)
+  assert.deepEqual(r.lista(), [])
+  assert.equal(r.deshacer(), null)
+  const nuevo = r.agregar({ elemento: el, accion: 'esconder', antes: true, despues: false })
+  assert.equal(nuevo.n, 3)
+  assert.equal(r.lista().length, 1)
+})

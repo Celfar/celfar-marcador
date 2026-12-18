@@ -165,6 +165,11 @@ export function crearRegistro({ ahora = () => new Date().toISOString(), idioma =
     return cambios.length === 0
   }
 
+  /** Empieza la lista de nuevo (lo marcado ya se entrego). La numeracion sigue, para no repetir un numero. */
+  function vaciar() {
+    cambios.length = 0
+  }
+
   function aObjeto(meta = {}) {
     return {
       herramienta: 'celfar-marcador',
@@ -205,5 +210,5 @@ export function crearRegistro({ ahora = () => new Date().toISOString(), idioma =
     return lineas.join('\n')
   }
 
-  return { agregar, deshacer, lista, vacio, aObjeto, aJson, aMarkdown }
+  return { agregar, deshacer, lista, vacio, vaciar, aObjeto, aJson, aMarkdown }
 }

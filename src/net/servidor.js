@@ -10,6 +10,7 @@
 //   de sitios de afuera). Lo que corre en una copia de afuera no llega a lo de control.
 // - Al origen de control solo se entra escribiendo la direccion o desde sus propias paginas.
 
+import { randomUUID } from 'node:crypto'
 import http from 'node:http'
 import { lookup } from 'node:dns/promises'
 import { readFile } from 'node:fs/promises'
@@ -36,6 +37,7 @@ import {
   cookiesDeVuelta,
 } from '../core/puente.js'
 import { idiomaDe } from '../core/idioma/index.js'
+import { leerAviso } from '../core/cuaderno.js'
 
 const NOMBRE_DE_COOKIE = /^[\w!#$%&'*+.^`|~-]+$/
 const LIMPIAR = '"cookies", "storage"'
@@ -54,9 +56,11 @@ const origenDe = (esquema, host) => `${esquema}://${String(host).toLowerCase()}`
 /**
  * Crea el servidor. raiz es la carpeta del proyecto (para servir marcador/ y src/core/).
  * fetchFn y resolver se pueden reemplazar en los tests.
- * @param {{ config: any, raiz: string, fetchFn?: typeof fetch, resolver?: (nombre: string) => Promise<string[]>, log?: (...datos: any[]) => void }} opciones
+ * Con un cuaderno (lo pasa el comando) el puente recibe del marcador lo que se va marcando y se lo
+ * entrega a quien lo pida desde esta PC; clave es lo que el marcador tiene que mostrar para escribir.
+ * @param {{ config: any, raiz: string, fetchFn?: typeof fetch, resolver?: (nombre: string) => Promise<string[]>, log?: (...datos: any[]) => void, cuaderno?: any, clave?: string }} opciones
  */
-export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolver = resolverDns, log = () => {} }) {
+export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolver = resolverDns, log = () => {}, cuaderno = null, clave = randomUUID() }) {
   const carpetaMarcador = path.join(raiz, 'marcador')
   const carpetaCore = path.join(raiz, 'src', 'core')
 
@@ -165,6 +169,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
       prefijoMarcador: config.prefijoMarcador,
       sitioOriginal: origen,
       idioma: idioma.codigo,
+      clave: cuaderno ? clave : '',
       conScripts: abierto.scripts,
       conIngreso,
     }
@@ -231,6 +236,8 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
         return res.end(reescribirCss(texto, ctx))
       }
       cabeceras['content-type'] = 'text/html; charset=utf-8'
+      // Un documento nuevo en la pestana (otra pagina o una recarga): lo marcado en el anterior se guarda.
+      if (cuaderno && req.headers['sec-fetch-dest'] === 'document') cuaderno.paginaNueva()
       // Sin scripts quiere decir sin scripts: lo que el filtro no saque, el navegador no lo corre.
       if (!ctx.conScripts) cabeceras['content-security-policy'] = politicaSinScripts(req.headers.host, config.prefijoMarcador)
       if (!conIngreso && limpiarContenido) {
@@ -280,6 +287,41 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
     return res.end()
   }
 
+  function responderJson(res, estado, dato) {
+    res.writeHead(estado, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+    res.end(JSON.stringify(dato))
+  }
+
+  /**
+   * Lo marcado. Escribe solo el marcador de la pagina abierta (mismo origen y con la clave). Lee solo
+   * quien no es una pagina web: el comando "marcador changes", o la direccion escrita a mano.
+   */
+  async function cambios(req, res, url, enControl) {
+    const desde = req.headers['sec-fetch-site']
+    if (req.method === 'POST') {
+      if (desde !== 'same-origin' || req.headers['x-marcador-clave'] !== clave) return responderJson(res, 403, { error: 'no' })
+      let cuerpo
+      try {
+        cuerpo = await leerCuerpo(req, config.avisoMaxBytes)
+      } catch {
+        return responderJson(res, 413, { error: 'grande' })
+      }
+      if (cuerpo === null) return responderJson(res, 413, { error: 'grande' })
+      const estado = leerAviso(cuerpo.toString('utf8'))
+      if (!estado) return responderJson(res, 400, { error: 'forma' })
+      cuaderno.anotar(estado)
+      return responderJson(res, 200, { ok: true })
+    }
+    if (req.method !== 'GET' || !enControl || (desde && desde !== 'none')) return responderJson(res, 403, { error: 'no' })
+    // Con ?esperar=segundos&desde=numero se espera a que haya una tanda mas nueva que esa.
+    const numero = Number(url.searchParams.get('desde')) || 0
+    const limite = Date.now() + Math.min(Math.max(Number(url.searchParams.get('esperar')) || 0, 0), config.esperaMaxSegundos) * 1000
+    while (Date.now() < limite && (cuaderno.leer().tanda?.numero ?? 0) <= numero && !res.destroyed) {
+      await new Promise((listo) => { setTimeout(listo, 200) })
+    }
+    return responderJson(res, 200, { marcador: true, ...cuaderno.leer() })
+  }
+
   async function manejar(req, res) {
     const host = req.headers.host || ''
     const enControl = host === config.hostControl
@@ -294,6 +336,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
     const url = new URL(req.url, `http://${host}`)
     const pm = config.prefijoMarcador
 
+    if (cuaderno && url.pathname === pm + '/cambios') return cambios(req, res, url, enControl)
     if (url.pathname.startsWith(pm + '/core/')) {
       return servirArchivo(res, carpetaCore, url.pathname.slice(pm.length + '/core/'.length))
     }

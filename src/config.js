@@ -22,6 +22,10 @@ export const CONFIG = Object.freeze({
   cuerpoMaxBytes: 10 * 1024 * 1024,
   // Tope de una pagina o de una hoja de estilo que el puente lee entera para reescribirla.
   textoMaxBytes: 15 * 1024 * 1024,
+  // Tope de lo que el marcador le manda al comando en un aviso (la lista de cambios de una pagina).
+  avisoMaxBytes: 3 * 1024 * 1024,
+  // Cuanto puede esperar, como mucho, quien pide los cambios con ?esperar=.
+  esperaMaxSegundos: 50,
   // Cuanto se espera al sitio antes de avisar que no responde.
   timeoutMs: 15000,
   // Tipos de archivo que el puente sirve de su propia carpeta.
