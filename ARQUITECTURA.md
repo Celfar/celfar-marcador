@@ -14,6 +14,8 @@ dependencias son de desarrollo (eslint y typescript, para la compuerta).
 ```
 celfar-marcador/
   README.md                 como se usa
+  CONTRIBUTING.md, CODE_OF_CONDUCT.md, SECURITY.md   para quien quiera contribuir o reportar
+  .github/                  el flujo de CI (tres sistemas, Node 22 y 24) y las plantillas de issue y de pull request
   ARQUITECTURA.md           este archivo
   interno/                  planes, auditoria completa y pruebas (fuera de este repo)
   FRAGILIDAD.md             que se rompe facil y con que cambio
@@ -179,13 +181,18 @@ el tipo de error, nunca datos de nadie.
 
 ## Paquete legal
 
-- [x] 1. Terminos y condiciones: N/A, herramienta interna, sin publico ni usuarios externos.
-- [x] 2. Politica de privacidad: N/A, no guarda datos personales; corre en la PC de quien lo usa.
+Marcador es una herramienta de codigo abierto que corre en la PC de quien la usa: no es un sitio, no
+es un servicio y no vende nada. Por eso las siete piezas no aplican, y lo que va en su lugar es:
+
+- [x] 1. Terminos y condiciones: N/A. Vale la licencia MIT (`LICENSE`).
+- [x] 2. Politica de privacidad: N/A, no junta datos de nadie. El README y `SECURITY.md` dicen "sin
+  telemetria, nada sale de tu PC".
 - [x] 3. Politica de cookies: N/A, el puente no deja cookies propias.
-- [x] 4. Responsable / aviso legal: N/A, no se publica como servicio.
+- [x] 4. Responsable / aviso legal: N/A, no se publica como servicio. El autor figura en la licencia
+  y en `package.json`.
 - [x] 5. Terminos de compra: N/A, no vende.
 - [x] 6. Boton de arrepentimiento: N/A, no vende.
-- [x] 7. Canal de soporte: N/A, el usuario es el dueno de la herramienta.
+- [x] 7. Canal de soporte: los issues del repo (`CONTRIBUTING.md`) y, para seguridad, `SECURITY.md`.
 
 ## Dependencias
 

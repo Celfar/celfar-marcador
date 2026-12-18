@@ -1,12 +1,42 @@
 {
-  "name": "celfar-marcador",
+  "name": "marcador",
   "version": "0.2.0",
-  "private": true,
-  "description": "Marcar cambios de pantalla arrastrando, para que Claude los implemente",
+  "description": "Mark UI changes on any web page or Electron app and hand them to your coding agent.",
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "mcp",
+    "ui",
+    "feedback",
+    "annotation",
+    "claude-code",
+    "cursor",
+    "codex",
+    "electron",
+    "devtools"
+  ],
+  "homepage": "https://github.com/Celfar/marcador#readme",
+  "bugs": {
+    "url": "https://github.com/Celfar/marcador/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Celfar/marcador.git"
+  },
+  "license": "MIT",
+  "author": "Celfar (https://celfar.com.ar)",
   "type": "module",
   "bin": {
     "marcador": "src/cli.js"
   },
+  "files": [
+    "src/",
+    "marcador/",
+    "scripts/empaquetar.mjs",
+    "README.md",
+    "README.es.md",
+    "LICENSE"
+  ],
   "scripts": {
     "start": "node src/index.js",
     "escritorio": "node src/escritorio.js",

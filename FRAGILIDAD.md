@@ -142,7 +142,17 @@ Junta modulos sacandoles `import` y `export` con expresiones regulares. Se rompe
 - **Una espera no frena lo demas.** Cada linea se atiende por su cuenta; si se pasan a atender en
   fila, un `get_changes` que espera deja al servidor sordo hasta 50 segundos.
 
-## 11. Lo que depende del entorno
+## 11. Los modulos de los que cuelga todo
+
+- **`src/core/idioma/es.js`** lo importan 13 archivos (es el idioma por defecto del nucleo) y
+  **`src/core/errores.js`** 9. Un cambio en la forma del idioma (una seccion que se renombra, una
+  frase que cambia de parametros) se propaga a todo: se cambia junto con `en.js` y con los tests.
+- **`marcador/marcador.js`** paso las 1.500 lineas. Sigue sin partirse por lo mismo que antes: no
+  hay tests del DOM. Lo nuevo (avisar, mandar, copiar) esta junto, al final de la parte de eventos.
+- **Las herramientas de desarrollo** traen un aviso moderado de `npm audit` (minimatch, por eslint).
+  No viajan en el paquete: el marcador corre sin dependencias. No se arregla con `--force`.
+
+## 12. Lo que depende del entorno
 
 - **Node 25 en Windows** se cae si se llama a `process.exit` con conexiones cerrandose: el comando
   de escritorio usa `process.exitCode`.
