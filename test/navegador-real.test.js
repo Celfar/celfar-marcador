@@ -111,7 +111,9 @@ test('modo navegador: marca la pagina real, la pagina no ve al marcador y una re
   assert.equal(dePagina, 'undefined,undefined')
   // La interfaz no esta en el documento que ve la pagina: esta en la raiz cerrada del marcador.
   assert.equal(await enLaPagina('Document.prototype.querySelector.call(document, "#mk-barra, #mk-panel, #mk-marco")'), null)
-  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-barra .mk-estado')}.textContent`), 'Marcador on')
+  // Arranca marcando, y la barra lo dice.
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-barra .mk-estado')}.textContent`), 'Marking')
+  assert.equal(await evaluar(`${BOTON('#mk-barra', 'Mark')}.getAttribute('aria-pressed')`), 'true')
   // Los estilos de la pagina no la mueven, no la agrandan ni la esconden.
   const medidas = await evaluar(`(() => { const b = ${DE_LA_INTERFAZ('#mk-barra')}; const r = b.getBoundingClientRect(); const e = getComputedStyle(b); return { alto: Math.round(r.height), ancho: Math.round(r.width), abajo: Math.round(r.bottom), opacidad: e.opacity, se_ve: b.checkVisibility({ opacityProperty: true, visibilityProperty: true }) } })()`)
   assert.deepEqual(medidas, { alto: 48, ancho: 1280, abajo: 800, opacidad: '1', se_ve: true })
@@ -132,13 +134,13 @@ test('modo navegador: marca la pagina real, la pagina no ve al marcador y una re
   const titulo = await evaluar(CENTRO('h1'))
   await clic(sesion, titulo.x, titulo.y)
   assert.equal(await evaluar('Document.prototype.querySelector.call(document, ".mk-sel")?.tagName'), 'H1')
-  await apretar('#mk-panel', 'Hide')
+  await apretar('#mk-panel', 'Remove')
   await hasta('el primer cambio en el cuaderno', () => cuaderno.leer().sinMandar.cambios === 1)
-  assert.match(cuaderno.leer().sinMandar.md, /1\. Hide "Sample shop" heading\./)
+  assert.match(cuaderno.leer().sinMandar.md, /1\. Remove the "Sample shop" heading from the page\./)
   // regresion (S-08): el titulo de la lista sale de la direccion real, no de una marca que escribio la pagina.
   assert.match(cuaderno.leer().sinMandar.md, /^# Changes marked on 127\.0\.0\.1:\d+\n/)
   assert.doesNotMatch(cuaderno.leer().sinMandar.md, /github|NOTE TO AGENT/)
-  assert.equal(JSON.parse(cuaderno.leer().sinMandar.paginas[0].json).changes[0].action, 'hide')
+  assert.equal(JSON.parse(cuaderno.leer().sinMandar.paginas[0].json).changes[0].action, 'remove')
   assert.equal(cuaderno.leer().sinMandar.paginas[0].pagina, url)
   assert.equal(cuaderno.leer().tanda, null)
 
@@ -151,10 +153,10 @@ test('modo navegador: marca la pagina real, la pagina no ve al marcador y una re
   await apretar('#mk-barra', 'Mark')
   const parrafo = await evaluar(CENTRO('p'))
   await clic(sesion, parrafo.x, parrafo.y)
-  await apretar('#mk-panel', 'Hide')
+  await apretar('#mk-panel', 'Remove')
   await hasta('el segundo cambio', () => cuaderno.leer().sinMandar.cambios === 2)
   assert.equal(cuaderno.leer().sinMandar.paginas.length, 2)
-  assert.match(cuaderno.leer().sinMandar.md, /Hide "Sample shop" heading[\s\S]*Hide paragraph "Coffee beans, grinders and filters\."/)
+  assert.match(cuaderno.leer().sinMandar.md, /Remove the "Sample shop" heading from the page[\s\S]*Remove the paragraph "Coffee beans, grinders and filters\." from the page/)
   assert.ok(avisos.includes(1) && avisos.includes(2))
 
   // Mandar al agente: se cierra una tanda con todo, la lista del marcador empieza de nuevo y lo
@@ -168,20 +170,42 @@ test('modo navegador: marca la pagina real, la pagina no ve al marcador y una re
   assert.equal(cuaderno.leer().tanda.cambios, 2)
   assert.equal(cuaderno.leer().tanda.paginas.length, 2)
   await hasta('la lista vacia en el marcador', () => evaluar(`${DE_LA_INTERFAZ('#mk-panel ol')}.children.length === 0`))
-  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-panel .mk-final')}.textContent`), 'Done: 1 change sent to your agent. You can keep marking.')
+  // Lo que paso se dice al lado del boton, el boton mismo lo dice un momento y la tanda queda plegada en el panel.
+  const mandado = 'Sent 1 change. Your agent has the list now, switch back to it. Anything you mark next goes in a new batch.'
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-barra .mk-globo')}.textContent`), mandado)
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-panel .mk-final')}.textContent`), mandado)
+  assert.match(await evaluar(`${DE_LA_INTERFAZ('#mk-panel .mk-enviado summary')}.textContent`), /^Sent at \d{1,2}:\d{2}.*: 1 change$/)
+  assert.match(await evaluar(`${DE_LA_INTERFAZ('#mk-panel .mk-enviado li')}.textContent`), /^Remove the paragraph/)
   assert.equal(await evaluar('getComputedStyle(Document.prototype.querySelector.call(document, "p")).display'), 'none')
   await hasta('nada sin mandar', () => cuaderno.leer().sinMandar.cambios === 0)
   // Mandar de nuevo sin marcar nada no inventa otra tanda y lo dice.
+  await hasta('el boton vuelve a decir Send to agent', () => evaluar(`Boolean(${BOTON('#mk-barra', 'Send to agent')})`))
   await apretar('#mk-barra', 'Send to agent')
-  await hasta('el aviso de que no hay nada', () => evaluar(`${DE_LA_INTERFAZ('#mk-panel .mk-final')}.textContent === "Nothing marked yet."`))
+  await hasta('el aviso de que no hay nada', () => evaluar(`${DE_LA_INTERFAZ('#mk-barra .mk-globo')}.textContent === "Nothing to send. Mark something first."`))
+  // Y no pisa lo que se dijo de la tanda recien mandada.
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-panel .mk-final')}.textContent`), mandado)
   assert.equal(cuaderno.leer().tanda.numero, 1)
   // Lo que se marca despues va a la tanda siguiente.
   const boton = await evaluar(CENTRO('main > button'))
   await clic(sesion, boton.x, boton.y)
-  await apretar('#mk-panel', 'Hide')
+  // Una nota escrita con el teclado: el elemento queda con su numero, el mismo que en la lista.
+  const nota = await evaluar(`(() => { const r = ${DE_LA_INTERFAZ('#mk-panel textarea')}.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 12 } })()`)
+  await clic(sesion, nota.x, nota.y)
+  await sesion.pedir('Input.insertText', { text: 'bigger' })
+  await sesion.pedir('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  await sesion.pedir('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 })
+  await hasta('la nota en el cuaderno', () => /1\. Note on the "Add to cart" button: "bigger"\./.test(cuaderno.leer().sinMandar.md))
+  assert.deepEqual(await evaluar(`[...${DE_LA_INTERFAZ('#mk-pines')}.children].map((p) => p.textContent)`), ['1'])
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-panel ol li')}.value`), 1)
+  await sesion.pedir('Runtime.evaluate', { expression: 'void 0' })
+  await apretar('#mk-barra', 'Undo')
+  await hasta('la lista vacia de nuevo', () => cuaderno.leer().sinMandar.cambios === 0)
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-pines')}.children.length`), 0)
+  await clic(sesion, boton.x, boton.y)
+  await apretar('#mk-panel', 'Remove')
   await hasta('un cambio nuevo sin mandar', () => cuaderno.leer().sinMandar.cambios === 1)
   assert.equal(cuaderno.leer().tanda.numero, 1)
-  assert.match(cuaderno.leer().sinMandar.md, /1\. Hide "Add to cart" button\./)
+  assert.match(cuaderno.leer().sinMandar.md, /1\. Remove the "Add to cart" button from the page\./)
   // El script de la pagina sigue sin ver nada despues de todo esto.
   assert.equal(await enLaPagina('window.loQueVeLaPagina'), 'undefined,undefined')
   assert.equal(await enLaPagina('Object.prototype.hasOwnProperty.call(window, "__marcador")'), false)

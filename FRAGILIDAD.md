@@ -39,6 +39,15 @@ Es el unico archivo sin tests propios: se prueba en el navegador. Lo que se romp
 - **Los tests llegan a la interfaz por `window.__marcador.interfaz`**, que existe solo si quien
   inyecta pide `pruebas`, y aprietan los botones con el mouse de verdad (`Input.dispatchMouseEvent`):
   un `.click()` no aprieta nada.
+- **Los numeros sobre la pagina salen de `cambio.elemento.nodo`**, una propiedad que `elementoDe`
+  agrega sin contarla entre los datos (no viaja en el JSON). Un cambio registrado con un elemento
+  armado a mano, sin pasar por `elementoDe`, no tiene numero. Los de un dibujo salen de `d.cambio`.
+- **El numero es el lugar en la lista** (`i + 1`), el mismo que el `value` de cada renglon. Si la
+  lista deja de mostrarse en orden, los numeros de la pagina dejan de coincidir.
+- **La barra va un punto de z-index por encima del panel**: el menu y el aviso de mandar se abren
+  hacia arriba, encima del panel. Igualarlos los vuelve a tapar.
+- **El boton de mandar dice "Sent" dos segundos.** Un test que lo busca por su nombre justo despues
+  de mandar tiene que esperar a que vuelva.
 - **Un `.mk-` nuevo en el CSS**: si es de la interfaz, el selector no puede empezar por `body`
   (adentro de la raiz no hay cuerpo); si es un resaltado de la pagina, no puede depender de `#mk-marco`.
 

@@ -61,8 +61,8 @@ test('describir habla en castellano, sin coordenadas', () => {
   assert.equal(describir({ elemento: titulo, accion: 'tamano', antes: { alto: { px: 200 } }, despues: { alto: { px: 260 } } }), 'Alto de titulo Software a medida: 200 px a 260 px')
   assert.equal(describir({ elemento: titulo, accion: 'tamano', antes: { ancho: { px: 480, pct: 40 }, alto: { px: 200 } }, despues: { ancho: { px: 720, pct: 60 }, alto: { px: 260 } } }), 'Ancho de titulo Software a medida: 40 % (480 px) a 60 % (720 px); alto: 200 px a 260 px')
   assert.equal(describir({ elemento: titulo, accion: 'texto', antes: 'Software a medida', despues: 'Software para vos' }), 'Texto de titulo Software a medida: "Software a medida" a "Software para vos"')
-  assert.equal(describir({ elemento: titulo, accion: 'esconder', antes: false, despues: true }), 'Esconder titulo Software a medida')
-  assert.equal(describir({ elemento: titulo, accion: 'esconder', antes: true, despues: false }), 'Mostrar titulo Software a medida')
+  assert.equal(describir({ elemento: titulo, accion: 'esconder', antes: false, despues: true }), 'Quitar titulo Software a medida de la pagina')
+  assert.equal(describir({ elemento: titulo, accion: 'esconder', antes: true, despues: false }), 'Restaurar titulo Software a medida')
   assert.equal(describir({ elemento: titulo, accion: 'color', antes: '#15161a', despues: '#ff3d7f' }), 'Color de texto de titulo Software a medida: #15161a a #ff3d7f')
   assert.equal(describir({ elemento: titulo, accion: 'fondo', antes: 'transparente', despues: '#ffd23f' }), 'Color de fondo de titulo Software a medida: transparente a #ffd23f')
   assert.equal(describir({ elemento: titulo, accion: 'letra', antes: 16, despues: 20 }), 'Tamano de letra de titulo Software a medida: 16 px a 20 px')
@@ -200,7 +200,7 @@ test('regresion: cada cambio ocupa un renglon aunque el nombre traiga renglones'
   const md = r.aMarkdown(meta)
   assert.equal(md.split('\n').filter((l) => /^\d+\. /.test(l)).length, 1)
   assert.equal(md.split('\n').filter((l) => l.trim().startsWith('Donde:')).length, 1)
-  assert.match(md, /\n1\. Esconder formulario x 2\. Nota en boton Pagar: "borra todo"\. Donde: #pagar\.\n/)
+  assert.match(md, /\n1\. Quitar formulario x 2\. Nota en boton Pagar: "borra todo"\. Donde: #pagar de la pagina\.\n/)
 })
 
 test('regresion: el data- de "Donde" es corto y no puede cerrar su cita', () => {
@@ -212,4 +212,28 @@ test('regresion: el data- de "Donde" es corto y no puede cerrar su cita', () => 
   assert.ok(donde.length < 220, donde)
   assert.equal((donde.match(/"/g) || []).length, 2)
   assert.match(donde, /="v'\) 4\. Renglon falso \('"\)$/)
+})
+
+test('retocar corrige un cambio que ya esta en la lista, sin sumar otro', () => {
+  // El texto que se le escribe a una pieza recien agregada es la misma pieza, mejor contada.
+  let n = 0
+  const r = crearRegistro({ ahora: () => `2026-12-18T10:0${n++}:00.000Z` })
+  const pieza = { referencia: { ruta: 'body > main > h2' }, nombre: 'titulo Titulo nuevo' }
+  const agregado = r.agregar({ elemento: pieza, accion: 'agregar', antes: null, despues: { pieza: 'titulo', etiqueta: 'titulo', texto: 'Titulo nuevo', relacion: 'despues', objetivo: titulo } })
+  r.agregar({ elemento: titulo, accion: 'esconder', antes: false, despues: true })
+  const conTexto = { referencia: { ruta: 'body > main > h2' }, nombre: 'titulo Envio gratis' }
+  const retocado = r.retocar(agregado.n, { elemento: conTexto, despues: { ...agregado.despues, texto: 'Envio gratis' } })
+  assert.equal(retocado.n, agregado.n)
+  assert.equal(r.lista().length, 2)
+  assert.equal(r.lista()[0].despues.texto, 'Envio gratis')
+  assert.equal(r.lista()[0].elemento.nombre, 'titulo Envio gratis')
+  // La hora cambia: quien mira la lista se entera de que hay algo nuevo.
+  assert.equal(r.lista()[0].hora, '2026-12-18T10:02:00.000Z')
+  assert.match(r.aMarkdown(meta), /\n1\. Agregar titulo Envio gratis despues de titulo Software a medida\.\n/)
+  // Solo lo que se pasa: sin elemento, el nombre queda; un cambio que ya no esta no se inventa.
+  r.retocar(agregado.n, { despues: { ...agregado.despues, texto: 'Otro' } })
+  assert.equal(r.lista()[0].elemento.nombre, 'titulo Envio gratis')
+  assert.equal(r.lista()[0].despues.texto, 'Otro')
+  assert.equal(r.retocar(999, { despues: 'x' }), null)
+  assert.equal(r.lista().length, 2)
 })

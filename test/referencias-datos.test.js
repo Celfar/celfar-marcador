@@ -135,8 +135,8 @@ test('lo que sale en json y en md del registro no tiene los datos de la pantalla
   for (const salida of [json, md]) {
     assert.ok(!/Ana Gomez|3624112233|3624556677|Luis Perez/.test(salida), salida)
   }
-  assert.match(md, /Esconder celda 1 de la fila 2 de la tabla/)
-  assert.match(md, /Esconder boton Eliminar/)
+  assert.match(md, /Quitar celda 1 de la fila 2 de la tabla de la pagina/)
+  assert.match(md, /Quitar boton Eliminar de la pagina/)
 })
 
 function ficha() {

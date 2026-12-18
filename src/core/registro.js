@@ -162,6 +162,21 @@ export function crearRegistro({ ahora = () => new Date().toISOString(), idioma =
     return cambios.pop()
   }
 
+  /**
+   * Corrige un cambio que ya esta en la lista (el texto de una pieza recien agregada): es el mismo
+   * hecho, mejor contado, y no un cambio nuevo. Devuelve el cambio, o null si ya no esta.
+   * @param {number} n
+   * @param {{ elemento?: any, despues?: any }} correccion
+   */
+  function retocar(n, { elemento, despues }) {
+    const cambio = cambios.find((c) => c.n === n)
+    if (!cambio) return null
+    if (elemento) cambio.elemento = elemento
+    if (despues !== undefined) cambio.despues = despues
+    cambio.hora = ahora()
+    return cambio
+  }
+
   function lista() {
     return cambios.slice()
   }
@@ -216,5 +231,5 @@ export function crearRegistro({ ahora = () => new Date().toISOString(), idioma =
     return lineas.join('\n')
   }
 
-  return { agregar, deshacer, lista, vacio, vaciar, aObjeto, aJson, aMarkdown }
+  return { agregar, deshacer, retocar, lista, vacio, vaciar, aObjeto, aJson, aMarkdown }
 }

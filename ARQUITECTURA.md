@@ -140,6 +140,18 @@ celfar-marcador/
   marcas del HTML. El documento se lee por su prototipo (`doc`), para que un `name=` de la pagina
   no tape `body` o `querySelector`.
 - El marcador se monta en la pagina, no en sus marcos.
+- Arranca siempre marcando (decision del 2026-12-18, reemplaza a la de arrancar en "usar" con los
+  scripts prendidos): marcando, ningun clic llega a la pagina. Para entrar con usuario se pasa a
+  "Usar la pagina" (Browse) a proposito. De marcar, usar y dibujar hay siempre uno solo encendido,
+  y el estado de la barra dice el mismo.
+- A la vista en la barra quedan los modos, deshacer y mandar; lo demas (ver el original, mover la
+  barra, exportar, copiar) va en el menu.
+- Cada cambio de la lista tiene su numero sobre la pagina, en el margen del elemento (o en el
+  arranque del dibujo). Lo quitado de la pagina no tiene donde llevarlo.
+- "Quitar" (Remove) quiere decir sacar el elemento de la pagina; la accion interna sigue siendo
+  `esconder` y en el JSON en ingles sale como `remove`.
+- Un cambio de texto nombra al elemento por el texto que tenia. El texto que se le escribe a una
+  pieza recien agregada corrige ese mismo cambio (`registro.retocar`), no suma otro.
 
 ## Reglas de lo marcado (el cuaderno)
 

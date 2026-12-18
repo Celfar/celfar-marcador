@@ -23,7 +23,8 @@ body.mk-corrido { padding-top: 51px !important; padding-bottom: 0 !important; }
 #mk-barra {
   position: fixed;
   left: 0; right: 0; bottom: 0;
-  z-index: 2147483000;
+  /* Un punto por encima del panel: el menu y el aviso de la barra se abren hacia arriba y no quedan tapados. */
+  z-index: 2147483001;
   height: 48px;
   display: flex;
   align-items: center;
@@ -61,6 +62,26 @@ body.mk-corrido { padding-top: 51px !important; padding-bottom: 0 !important; }
 .mk-boton.mk-principal:not(:disabled) { background: #ffd23f; color: #15161a; border-color: #ffd23f; font-weight: 700; }
 .mk-boton.mk-principal:hover:not(:disabled) { background: #ffdf70; }
 .mk-boton.mk-activo { background: #f4f1ea; color: #15161a; border-color: #f4f1ea; }
+/* Encendido y con el mouse encima sigue leyendose: la regla de hover de arriba lo dejaba amarillo sobre crema. */
+#mk-barra .mk-boton.mk-activo:hover:not(:disabled) { color: #15161a; border-color: #ffd23f; }
+#mk-barra .mk-punto.mk-punto-pausa { background: transparent; box-shadow: inset 0 0 0 2px #b9bcc4; }
+/* El menu de lo que se usa de vez en cuando y el aviso junto al boton de mandar: se abren hacia la pagina. */
+#mk-barra .mk-con-menu { position: relative; display: inline-flex; flex: none; }
+#mk-barra .mk-menu {
+  position: absolute; right: 0; bottom: calc(100% + 12px);
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px; min-width: 150px;
+  background: #15161a; border: 2px solid #ffd23f; border-radius: 6px;
+}
+#mk-barra .mk-menu[hidden], #mk-barra .mk-globo[hidden] { display: none; }
+#mk-barra .mk-menu .mk-boton { text-align: left; }
+#mk-barra .mk-globo {
+  position: absolute; right: 0; bottom: calc(100% + 12px);
+  width: 290px; padding: 10px 12px;
+  background: #ffd23f; color: #15161a; font-weight: 600; line-height: 1.35;
+  border: 2px solid #15161a; border-radius: 6px; white-space: normal;
+}
+.mk-corrido #mk-barra .mk-menu, .mk-corrido #mk-barra .mk-globo { bottom: auto; top: calc(100% + 12px); }
 
 /* Panel a la derecha. */
 #mk-panel {
@@ -110,6 +131,10 @@ body.mk-corrido { padding-top: 51px !important; padding-bottom: 0 !important; }
 #mk-panel .mk-lista ol { margin: 0; padding-left: 20px; }
 #mk-panel .mk-lista li { margin: 0 0 4px; font-size: 12px; line-height: 1.35; }
 #mk-panel [hidden] { display: none !important; }
+#mk-panel .mk-enviado { margin-top: 6px; font-size: 12px; color: #4a4d55; }
+#mk-panel .mk-enviado summary { cursor: pointer; font-weight: 600; }
+#mk-panel .mk-enviado ol { margin: 4px 0 0; padding-left: 20px; }
+#mk-panel .mk-enviado li { margin: 0 0 3px; line-height: 1.35; }
 #mk-panel .mk-paleta { border-top: 1px solid #e3e0d8; padding-top: 8px; margin: 4px 0 8px; }
 #mk-panel .mk-paleta h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6f78; }
 #mk-panel .mk-donde, #mk-panel .mk-piezas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -127,7 +152,8 @@ body.mk-modo-original .mk-nuevo { outline: none; }
 /* Resaltados sobre los elementos de la pagina. */
 .mk-hover { outline: 2px dashed #ff3d7f !important; outline-offset: 2px !important; cursor: pointer !important; }
 .mk-sel { outline: 2px solid #ff3d7f !important; outline-offset: 2px !important; }
-.mk-editando { outline: 2px solid #15161a !important; outline-offset: 2px !important; background: rgba(255, 210, 63, .25) !important; cursor: text !important; }
+/* Editando no se toca el fondo del elemento: un boton oscuro con letra blanca dejaba de leerse. */
+.mk-editando { outline: 2px solid #15161a !important; outline-offset: 2px !important; box-shadow: 0 0 0 6px rgba(255, 210, 63, .75) !important; cursor: text !important; }
 body.mk-modo-original .mk-hover { outline: none !important; cursor: default !important; }
 body.mk-arrastrando-cuerpo .mk-hover { outline: none !important; }
 body.mk-no-soltar, body.mk-no-soltar * { cursor: not-allowed !important; }
@@ -192,6 +218,20 @@ body.mk-arrastrando-cuerpo, body.mk-arrastrando-cuerpo * { cursor: grabbing !imp
   overflow: visible;
 }
 .mk-modo-original #mk-dibujo { display: none; }
+/* Los numeros sobre la pagina: el mismo numero que tiene el cambio en la lista. */
+#mk-pines { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 2147482997; pointer-events: none; }
+.mk-modo-original #mk-pines { display: none; }
+#mk-pines .mk-pin {
+  position: fixed;
+  box-sizing: border-box;
+  min-width: 22px; height: 22px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #ffd23f; color: #15161a;
+  border: 2px solid #15161a; border-radius: 11px;
+  font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .35);
+}
+#mk-pines .mk-pin.mk-pin-margen { transform: translateX(-100%); }
 #mk-panel .mk-dibujar { border-top: 1px solid #e3e0d8; padding-top: 8px; margin: 4px 0 8px; }
 #mk-panel .mk-dibujar h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6f78; }
 #mk-panel .mk-herramientas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
@@ -215,5 +255,5 @@ body.mk-dibujando, body.mk-dibujando * { cursor: crosshair !important; user-sele
 /* En una ventana angosta la barra deja solo los botones. */
 @media (max-width: 1000px) {
   #mk-barra { gap: 8px; padding: 0 10px; }
-  #mk-barra .mk-estado > span:last-child, #mk-barra .mk-sitio { display: none; }
+  #mk-barra .mk-sitio { display: none; }
 }

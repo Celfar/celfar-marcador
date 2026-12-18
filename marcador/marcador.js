@@ -94,7 +94,6 @@ const hostSitio = sitio.replace(/^https?:\/\//, '').replace(/^file:\/\/\/?/, '')
 
 // El puente avisa con dos marcas si la pagina corre con sus scripts y si tiene ingreso (sitio de la PC).
 const marca = (nombre) => (config ? config[nombre] === true : metaDe(nombre)?.content === '1')
-const conScripts = marca('scripts')
 const conIngreso = marca('ingreso')
 // En una pagina con ingreso hay datos de personas en pantalla: el registro no los copia (R28).
 // El idioma lo dice quien inyecta (la configuracion) o el puente (una marca en el HTML). Sin eso, ingles.
@@ -117,7 +116,10 @@ const registro = crearRegistro({ idioma })
 const acciones = new Map() // n del cambio -> { deshacer, rehacer }
 const estado = {
   // 'marcar': el marcador se queda con clics, teclas y envios. 'usar': la pagina anda y el marcador se corre.
-  modo: conScripts ? 'usar' : 'marcar',
+  // Arranca siempre marcando: quien abre el marcador quiere marcar, y marcando ningun clic llega a la
+  // pagina. Para entrar con usuario se pasa a "usar" a proposito.
+  modo: 'marcar',
+  enviados: [], // las tandas ya mandadas: { hora, frases }
   seleccionado: null,
   paleta: false, // la paleta de piezas esta abierta
   herramienta: null, // lapiz, caja, flecha o nota mientras se dibuja; null si no
@@ -189,7 +191,10 @@ function elementoUtil(objetivo) {
 }
 
 function elementoDe(el) {
-  return { referencia: referencia(el, SIN_DATOS), nombre: nombreDe(el) }
+  const elemento = { referencia: referencia(el, SIN_DATOS), nombre: nombreDe(el) }
+  // El nodo va aparte y no se cuenta entre los datos: sirve para ponerle su numero en la pagina, no viaja en la lista.
+  Object.defineProperty(elemento, 'nodo', { value: el, enumerable: false })
+  return elemento
 }
 
 /** Como se llama un elemento en el panel y en el registro: lo mismo, para que la persona vea lo que recibe el asistente. */
@@ -279,7 +284,8 @@ function puedeEditarTexto(el) {
 function empezarEdicion(el) {
   if (!puedeEditarTexto(el) || estado.comoEstaba) return
   terminarEdicion()
-  estado.editando = { el, htmlAntes: el.innerHTML, textoAntes: colapsar(el.textContent), sinAntes: esTextoDePantalla(el, SIN_DATOS) }
+  // El elemento se nombra antes de editarlo: el agente lo busca en el codigo por el texto que tenia.
+  estado.editando = { el, elemento: elementoDe(el), htmlAntes: el.innerHTML, textoAntes: colapsar(el.textContent), sinAntes: esTextoDePantalla(el, SIN_DATOS) }
   el.setAttribute('contenteditable', 'true')
   el.classList.add('mk-editando')
   el.focus()
@@ -296,7 +302,7 @@ function empezarEdicion(el) {
 function terminarEdicion(cancelar = false) {
   const ed = estado.editando
   if (!ed) return
-  const { el, htmlAntes, textoAntes, sinAntes } = ed
+  const { el, elemento, htmlAntes, textoAntes, sinAntes } = ed
   estado.editando = null
   el.removeAttribute('contenteditable')
   el.classList.remove('mk-editando')
@@ -312,13 +318,24 @@ function terminarEdicion(cancelar = false) {
     actualizarPanel()
     return
   }
+  // El texto de una pieza recien agregada no es otro cambio: es la misma pieza, con su texto.
+  const agregado = registro.lista().find((c) => c.n === agregados.get(el))
+  if (agregado) {
+    registro.retocar(agregado.n, { elemento: elementoDe(el), despues: { ...agregado.despues, texto: unaLinea(textoDespues, 80) } })
+    estado.guardado = false
+    actualizarTodo()
+    return
+  }
   registrar(
-    { elemento: elementoDe(el), accion: 'texto', antes: sinAntes ? null : unaLinea(textoAntes, TOPE_TEXTO), despues: unaLinea(textoDespues, TOPE_TEXTO) },
+    { elemento, accion: 'texto', antes: sinAntes ? null : unaLinea(textoAntes, TOPE_TEXTO), despues: unaLinea(textoDespues, TOPE_TEXTO) },
     { deshacer: () => { el.innerHTML = htmlAntes }, rehacer: () => { el.innerHTML = htmlDespues } },
   )
 }
 
 // ---------- agregar piezas ----------
+
+// Cada pieza agregada y el numero de su cambio: para corregirle el texto sin sumar otro cambio.
+const agregados = new WeakMap()
 
 function construir(arbol) {
   const el = doc.createElement(arbol.etiqueta)
@@ -347,10 +364,13 @@ function agregarPieza(piezaId, relacion) {
     else ref.parentElement.insertBefore(nuevo, relacion === 'antes' ? ref : ref.nextSibling)
   }
   poner()
-  registrar(
+  const cambio = registrar(
     { elemento: elementoDe(nuevo), accion: 'agregar', antes: null, despues: datos },
     { deshacer: () => nuevo.remove(), rehacer: poner },
   )
+  if (cambio) agregados.set(nuevo, cambio.n)
+  // La paleta se cierra al agregar: queda a la vista la pieza nueva, lista para escribirle.
+  estado.paleta = false
   seleccionar(nuevo)
   if (puedeEditarTexto(nuevo)) empezarEdicion(nuevo)
 }
@@ -509,10 +529,11 @@ function confirmarPendiente() {
     return
   }
   renderizar(d)
-  registrar(
+  const cambio = registrar(
     { elemento: elementoDeDibujo(d.anclas[0].el), accion: 'dibujo', antes: null, despues: datosDe(d) },
     { deshacer: () => quitarDelAire(d), rehacer: () => ponerEnAire(d) },
   )
+  if (cambio) d.cambio = cambio.n
 }
 
 function cancelarPendiente() {
@@ -978,14 +999,20 @@ if (esLaPagina) {
 
 const ui = {}
 
+const esMac = /Mac|iPhone|iPad/.test(String(ventana.navigator?.platform || ''))
+
 function montarBarra() {
   const barra = crear('div')
   barra.id = 'mk-barra'
   barra.setAttribute('role', 'toolbar')
   barra.setAttribute('aria-label', T.nombre)
+  // El estado dice que esta pasando: marcando, en pausa, dibujando o viendo la pagina original.
   const estadoEl = crear('span', 'mk-estado')
-  estadoEl.append(crear('span', 'mk-punto'), crear('span', '', T.encendido))
+  ui.punto = crear('span', 'mk-punto')
+  ui.estado = crear('span', '', T.estados.marcar)
+  estadoEl.append(ui.punto, ui.estado)
   ui.sitio = crear('span', 'mk-sitio', hostSitio)
+  // Un solo control de tres posiciones: de marcar, usar la pagina y dibujar hay siempre uno encendido.
   const modos = crear('span', 'mk-modos')
   modos.setAttribute('role', 'group')
   modos.setAttribute('aria-label', T.queHaceUnClic)
@@ -994,30 +1021,78 @@ function montarBarra() {
     cambiarModo('marcar')
   }, T.marcarTitulo)
   ui.modoUsar = boton(T.usar, () => cambiarModo('usar'), T.usarTitulo)
-  modos.append(ui.modoMarcar, ui.modoUsar)
   ui.dibujar = boton(T.dibujar, alternarDibujar, T.dibujarTitulo)
+  modos.append(ui.modoMarcar, ui.modoUsar, ui.dibujar)
   ui.cuenta = crear('span', 'mk-cuenta', T.cambios(0))
   ui.cuenta.setAttribute('aria-live', 'polite')
-  ui.deshacer = boton(T.deshacer, deshacerUltimo, T.deshacerTitulo)
-  ui.comoEstaba = boton(T.comoEstaba, alternarComoEstaba, T.comoEstabaTitulo)
-  ui.guardar = boton(T.bajar, guardar, T.bajarTitulo)
+  ui.deshacer = boton(T.deshacer, deshacerUltimo, T.deshacerTitulo(esMac))
+  // Lo que se usa de vez en cuando va en un menu: a la vista quedan marcar, deshacer y mandar.
+  ui.comoEstaba = boton(T.comoEstaba, () => {
+    cerrarMenu()
+    alternarComoEstaba()
+  }, T.comoEstabaTitulo)
   // Si la barra tapa algo de la pagina (los botones de abajo de un programa), se pasa arriba.
   ui.correr = boton(T.barraArriba, () => {
     const corrido = claseDeEstado('mk-corrido')
     ui.correr.textContent = corrido ? T.barraAbajo : T.barraArriba
+    cerrarMenu()
     actualizarCaja()
   }, T.barraTitulo)
-  barra.append(estadoEl, ui.sitio, modos, ui.dibujar, crear('span', 'mk-espacio'), ui.cuenta, ui.deshacer, ui.comoEstaba, ui.correr, ui.guardar)
+  ui.guardar = boton(T.bajar, () => {
+    cerrarMenu()
+    guardar()
+  }, hayComando ? T.bajarTitulo : T.bajarSinComando)
+  ui.menu = crear('div', 'mk-menu')
+  ui.menu.setAttribute('role', 'menu')
+  ui.menu.hidden = true
+  ui.menu.append(ui.comoEstaba, ui.correr, ui.guardar)
+  if (hayComando && ventana.navigator?.clipboard?.writeText) {
+    ui.copiar = boton(T.copiar, () => {
+      cerrarMenu()
+      copiarParaElAgente()
+    }, T.copiarTitulo)
+    ui.menu.append(ui.copiar)
+  }
+  for (const b of ui.menu.children) b.setAttribute('role', 'menuitem')
+  ui.mas = boton(T.mas, alternarMenu, T.masTitulo)
+  ui.mas.setAttribute('aria-haspopup', 'menu')
+  ui.mas.setAttribute('aria-expanded', 'false')
+  ui.masCaja = crear('span', 'mk-con-menu')
+  ui.masCaja.append(ui.mas, ui.menu)
+  barra.append(estadoEl, ui.sitio, modos, crear('span', 'mk-espacio'), ui.cuenta, ui.deshacer, ui.masCaja)
   if (hayComando) {
-    if (ventana.navigator?.clipboard?.writeText) {
-      ui.copiar = boton(T.copiar, copiarParaElAgente, T.copiarTitulo)
-      barra.append(ui.copiar)
-    }
     ui.mandar = boton(T.mandar, mandarAlAgente, T.mandarTitulo)
     ui.mandar.classList.add('mk-principal')
-    barra.append(ui.mandar)
+    // Lo que paso al mandar o copiar se dice aca, al lado del boton que se acaba de apretar.
+    ui.globo = crear('span', 'mk-globo')
+    ui.globo.setAttribute('role', 'status')
+    ui.globo.setAttribute('aria-live', 'polite')
+    ui.globo.hidden = true
+    const mandarCaja = crear('span', 'mk-con-menu')
+    mandarCaja.append(ui.mandar, ui.globo)
+    barra.append(mandarCaja)
   }
+  // Un clic en la interfaz fuera del menu lo cierra.
+  marco.addEventListener('pointerdown', (e) => {
+    if (!ui.masCaja.contains(/** @type {Node} */ (e.target))) cerrarMenu()
+  })
   marco.append(barra)
+}
+
+function alternarMenu() {
+  // Viendo la pagina original, este boton es la vuelta: un clic y se sigue marcando.
+  if (estado.comoEstaba) {
+    alternarComoEstaba()
+    return
+  }
+  ui.menu.hidden = !ui.menu.hidden
+  ui.mas.setAttribute('aria-expanded', String(!ui.menu.hidden))
+}
+
+function cerrarMenu() {
+  if (!ui.menu || ui.menu.hidden) return
+  ui.menu.hidden = true
+  ui.mas.setAttribute('aria-expanded', 'false')
 }
 
 function boton(texto, alClic, titulo) {
@@ -1040,17 +1115,21 @@ function actualizarBarra() {
   if (ui.copiar) ui.copiar.disabled = n === 0 || estado.comoEstaba
   if (ui.mandar) ui.mandar.disabled = estado.comoEstaba
   ui.comoEstaba.disabled = n === 0
-  ui.comoEstaba.textContent = estado.comoEstaba ? T.comoQuedo : T.comoEstaba
-  ui.comoEstaba.classList.toggle('mk-activo', estado.comoEstaba)
+  ui.comoEstaba.setAttribute('aria-pressed', String(estado.comoEstaba))
+  ui.mas.textContent = estado.comoEstaba ? T.comoQuedo : T.mas
+  ui.mas.title = estado.comoEstaba ? '' : T.masTitulo
+  ui.mas.classList.toggle('mk-activo', estado.comoEstaba)
   claseDeEstado('mk-modo-original', estado.comoEstaba)
-  for (const [b, modo] of [[ui.modoMarcar, 'marcar'], [ui.modoUsar, 'usar']]) {
-    b.classList.toggle('mk-activo', estado.modo === modo)
-    b.setAttribute('aria-pressed', String(estado.modo === modo))
+  // De los tres modos hay uno solo encendido, y el estado de la barra dice el mismo.
+  const aLaVista = estado.comoEstaba ? 'original' : !marcando() ? 'usar' : estado.herramienta ? 'dibujar' : 'marcar'
+  ui.estado.textContent = T.estados[aLaVista]
+  ui.punto.classList.toggle('mk-punto-pausa', aLaVista === 'usar' || aLaVista === 'original')
+  for (const [b, modo] of [[ui.modoMarcar, 'marcar'], [ui.modoUsar, 'usar'], [ui.dibujar, 'dibujar']]) {
+    b.classList.toggle('mk-activo', aLaVista === modo)
+    b.setAttribute('aria-pressed', String(aLaVista === modo))
   }
   claseDeEstado('mk-modo-usar', !marcando())
   claseDeEstado('mk-dibujando', !!estado.herramienta)
-  ui.dibujar.classList.toggle('mk-activo', !!estado.herramienta)
-  ui.dibujar.setAttribute('aria-pressed', String(!!estado.herramienta))
   ui.dibujar.disabled = estado.comoEstaba
 }
 
@@ -1095,10 +1174,17 @@ function montarPanel() {
   ui.listaAntes.hidden = true
   // Como se termina queda siempre a la vista: el paso final es escribir "listo", no un boton.
   ui.listaVacia = crear('p', 'mk-vacio mk-final', T.todaviaNada + T.alTerminar)
-  lista.append(ui.listaAntes, ui.lista, ui.listaVacia)
+  ui.listaVacia.setAttribute('aria-live', 'polite')
+  ui.enviados = crear('div', 'mk-enviados')
+  lista.append(ui.listaAntes, ui.lista, ui.listaVacia, ui.enviados)
   ui.dibujoPanel = montarDibujoPanel()
   panel.append(cab, ui.nombre, ui.controles, ui.paleta, ui.dibujoPanel, ui.estilos, ui.ayuda, lista)
   ui.panel = panel
+  // El color "de antes" se lee con el mouse ya fuera del elemento: encima, la pagina le pone su color de hover.
+  panel.addEventListener('pointerenter', () => {
+    const el = estado.seleccionado
+    if (el && !estado.editando && !ui.estilos.contains(raiz.activeElement)) actualizarEstilos(el)
+  })
   marco.append(panel)
 }
 
@@ -1314,6 +1400,7 @@ function estaEscondido(el) {
 function actualizarPanel() {
   const el = estado.seleccionado
   actualizarDibujoPanel()
+  ui.panel.setAttribute('aria-label', estado.herramienta ? T.queDibujar : el ? T.seleccionado : T.cambiosTitulo)
   // La ayuda de como mover y cambiar solo sirve con algo seleccionado, y se va cuando hace falta el lugar.
   ui.ayuda.hidden = !el || !!estado.herramienta || estado.paleta
   if (!el) {
@@ -1334,6 +1421,7 @@ function actualizarPanel() {
   ui.estilos.hidden = false
   ui.paleta.hidden = !estado.paleta
   ui.agregar.classList.toggle('mk-activo', estado.paleta)
+  ui.agregar.setAttribute('aria-expanded', String(estado.paleta))
   if (estado.paleta) actualizarPaleta(el)
   if (raiz.activeElement !== ui.nota) actualizarEstilos(el)
   const tipo = idioma.tipos[tipoDe(el).tipo]
@@ -1383,6 +1471,10 @@ function montarCaja() {
   marco.append(caja)
   ui.capa = svg('svg', { id: 'mk-dibujo', 'aria-hidden': 'true' })
   marco.append(ui.capa)
+  ui.pines = crear('div')
+  ui.pines.id = 'mk-pines'
+  ui.pines.setAttribute('aria-hidden', 'true')
+  marco.append(ui.pines)
   const guia = crear('div')
   guia.id = 'mk-guia'
   guia.hidden = true
@@ -1390,8 +1482,49 @@ function montarCaja() {
   marco.append(guia)
 }
 
+/** Donde va el numero de un cambio: la esquina de su elemento, o el arranque de su dibujo. null si no esta a la vista. */
+function lugarDelCambio(c) {
+  if (c.accion === 'dibujo') {
+    const d = dibujos.find((x) => x.cambio === c.n)
+    const p = d && puntosDe(d)[0]
+    return p ? { de: d, x: p.x, y: p.y } : null
+  }
+  const nodo = c.elemento?.nodo
+  if (!nodo || !nodo.isConnected) return null
+  const r = nodo.getBoundingClientRect()
+  // Quitado de la pagina, o fuera de la ventana: no hay donde ponerlo.
+  if ((!r.width && !r.height) || r.bottom < 0 || r.top > window.innerHeight) return null
+  return { de: nodo, x: r.left, y: r.top, delElemento: true }
+}
+
+/**
+ * Un numero sobre cada cosa cambiada, el mismo que tiene su cambio en la lista: la pagina queda
+ * marcada y se ve de un vistazo que renglon es cada cosa. Varios cambios del mismo elemento comparten numero.
+ */
+function actualizarPines() {
+  ui.pines.replaceChildren()
+  if (estado.comoEstaba) return
+  const lugares = new Map()
+  registro.lista().forEach((c, i) => {
+    const lugar = lugarDelCambio(c)
+    if (!lugar) return
+    if (!lugares.has(lugar.de)) lugares.set(lugar.de, { ...lugar, numeros: [] })
+    lugares.get(lugar.de).numeros.push(i + 1)
+  })
+  for (const { x, y, delElemento, numeros } of lugares.values()) {
+    const pin = crear('span', 'mk-pin', numeros.join(' · '))
+    // En el margen, pegado a donde empieza el elemento, como el numero de un renglon. Si no hay margen, adentro.
+    const enElMargen = delElemento && x >= 34
+    if (enElMargen) pin.classList.add('mk-pin-margen')
+    pin.style.left = `${delElemento ? (enElMargen ? x - 6 : x + 4) : Math.max(4, x - 11)}px`
+    pin.style.top = `${Math.max(4, delElemento ? (enElMargen ? y : y + 4) : y - 11)}px`
+    ui.pines.append(pin)
+  }
+}
+
 function actualizarCaja() {
   reubicarDibujos()
+  actualizarPines()
   const el = estado.seleccionado
   if (!el || estaEscondido(el) || !el.isConnected || estado.comoEstaba) {
     ui.caja.hidden = true
@@ -1465,34 +1598,77 @@ function decir(texto) {
   actualizarLista()
 }
 
+/** @type {any} */
+let relojDelGlobo = 0
+/** @type {any} */
+let relojDelBoton = 0
+
+/** Dice algo al lado del boton de mandar, que es donde esta mirando la persona. Se va solo. */
+function decirCerca(texto) {
+  if (!ui.globo) return
+  ui.globo.textContent = texto
+  ui.globo.hidden = false
+  clearTimeout(relojDelGlobo)
+  relojDelGlobo = setTimeout(() => { ui.globo.hidden = true }, 8000)
+}
+
+/** Las ultimas tandas mandadas, plegadas: lo mandado no desaparece de la vista. */
+function actualizarEnviados() {
+  ui.enviados.replaceChildren()
+  for (const tanda of estado.enviados.slice(-3)) {
+    const detalle = crear('details', 'mk-enviado')
+    detalle.append(crear('summary', '', T.enviadoALas(tanda.hora, tanda.frases.length)))
+    const lista = crear('ol')
+    for (const frase of tanda.frases) lista.append(crear('li', '', frase))
+    detalle.append(lista)
+    ui.enviados.append(detalle)
+  }
+}
+
 /** Le pasa lo marcado al agente y empieza la lista de nuevo. Lo marcado queda a la vista en la pagina. */
 async function mandarAlAgente() {
   if (estado.comoEstaba) return
   confirmarPendiente()
   const cuantos = registro.lista().length
-  if (cuantos === 0) return decir(T.nadaParaMandar)
+  // Sin nada para mandar se dice al lado del boton, sin pisar el aviso de lo que se mando recien.
+  if (cuantos === 0) return decirCerca(T.nadaParaMandar)
   ui.mandar.disabled = true
   const entregado = await entregar(estadoParaAvisar({ enviado: true }))
   ui.mandar.disabled = false
-  if (!entregado) return decir(T.noSePudoMandar)
+  if (!entregado) {
+    decirCerca(T.noSePudoMandar)
+    return decir(T.noSePudoMandar)
+  }
   terminarEdicion()
+  estado.enviados.push({
+    hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    frases: registro.lista().map((c) => describir(c, idioma)),
+  })
   registro.vaciar()
   acciones.clear()
   estado.guardado = true
   seleccionar(null)
   actualizarTodo()
+  actualizarEnviados()
   decir(T.mandado(cuantos))
+  decirCerca(T.mandado(cuantos))
+  // El boton mismo dice que se mando, un par de segundos.
+  ui.mandar.textContent = T.enviado
+  clearTimeout(relojDelBoton)
+  relojDelBoton = setTimeout(() => { ui.mandar.textContent = T.mandar }, 2000)
 }
 
 /** Copia la lista con su encabezado, para pegarla en el chat del agente. */
 async function copiarParaElAgente() {
   confirmarPendiente()
-  if (registro.vacio()) return decir(T.nadaParaMandar)
+  if (registro.vacio()) return decirCerca(T.nadaParaMandar)
   try {
     await ventana.navigator.clipboard.writeText(conEncabezado(registro.aMarkdown(meta()), idioma))
     decir(T.copiado)
+    decirCerca(T.copiado)
   } catch {
     decir(T.noSePudoCopiar)
+    decirCerca(T.noSePudoCopiar)
   }
 }
 
@@ -1502,6 +1678,7 @@ function montarEventos() {
   doc.addEventListener(
     'pointerdown',
     (e) => {
+      if (e.isTrusted && !esDelMarcador(e.target)) cerrarMenu()
       if (!e.isTrusted || e.button !== 0 || esDelMarcador(e.target) || !marcando() || estado.comoEstaba) return
       if (estado.herramienta) {
         e.preventDefault()
@@ -1609,6 +1786,11 @@ function montarEventos() {
         e.preventDefault()
         doc.execCommand('insertText', false, ' ')
       }
+      return
+    }
+    if (e.key === 'Escape' && ui.menu && !ui.menu.hidden) {
+      cerrarMenu()
+      ui.mas.focus()
       return
     }
     // Desde aca, lo de adentro de la raiz se ve como el anfitrion: el campo con el foco se le pide a la raiz.
