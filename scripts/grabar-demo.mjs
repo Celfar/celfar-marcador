@@ -5,6 +5,11 @@
 //
 // Uso: node scripts/grabar-demo.mjs [--cuadros <carpeta>] [--sin-gif]
 // Necesita Chrome, Edge o Brave, y ffmpeg en el PATH para el GIF.
+//
+// Para sacar las tomas de un video (mas lentas, mas nitidas y sin los carteles, que los pone el video):
+//   node scripts/grabar-demo.mjs --cuadros <carpeta> --sin-gif --sin-carteles --lento 5 --escala 2
+// --lento N multiplica los pasos de cada movimiento y lo que dura cada pausa; --escala N saca los
+// cuadros a N veces el tamano. En la carpeta queda marcas.json con el cuadro donde empieza cada parte.
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -31,6 +36,10 @@ const ESPERADO = [
 
 const args = process.argv.slice(2)
 const sinGif = args.includes('--sin-gif')
+const sinCarteles = args.includes('--sin-carteles')
+const numero = (opcion, porDefecto) => (args.includes(opcion) ? Math.max(1, Number(args[args.indexOf(opcion) + 1]) || porDefecto) : porDefecto)
+const LENTO = numero('--lento', 1)
+const ESCALA = numero('--escala', 1)
 const carpetaPedida = args.includes('--cuadros') ? args[args.indexOf('--cuadros') + 1] : ''
 const carpeta = carpetaPedida ? path.resolve(carpetaPedida) : mkdtempSync(path.join(tmpdir(), 'marcador-demo-'))
 mkdirSync(carpeta, { recursive: true })
@@ -106,9 +115,11 @@ const url = `http://localhost:${PUERTO}/`
 const navegador = await abrirNavegador({ url, raiz: RAIZ, idioma: 'en', sinVentana: true, pruebas: true })
 const { sesion, evaluar, cuaderno } = navegador
 let cuadros = 0
+/** @type {Record<string, number>} */
+const marcas = {}
 
 try {
-  await sesion.pedir('Emulation.setDeviceMetricsOverride', { width: ANCHO, height: ALTO, deviceScaleFactor: 1, mobile: false })
+  await sesion.pedir('Emulation.setDeviceMetricsOverride', { width: ANCHO, height: ALTO, deviceScaleFactor: ESCALA, mobile: false })
 
   const enLaPagina = async (expresion) => (await sesion.pedir('Runtime.evaluate', { expression: expresion, returnByValue: true })).result.value
 
@@ -123,8 +134,8 @@ try {
     await enLaPagina(AYUDAS)
   }
 
-  /** Saca un cuadro de como esta la pantalla ahora. veces: cuantos cuadros iguales dura. */
-  async function cuadro(veces = 1) {
+  /** La pantalla como esta ahora, cuando ya quedo quieta. */
+  async function capturar() {
     // Antes de la captura se espera a que la pagina termine de dibujar lo ultimo que paso (dos
     // vueltas de dibujo): si no, el resaltado de pasar el mouse a veces entra en el cuadro y a veces no.
     await pausa(60)
@@ -132,21 +143,31 @@ try {
     await pausa(60)
     // Con captureBeyondViewport el navegador dibuja la pantalla entera de nuevo para la captura: sin
     // eso, un borde redondeado redibujado a medias cambiaba algun pixel de una corrida a otra.
-    const capturar = async () => (await sesion.pedir('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: ANCHO, height: ALTO, scale: 1 } })).data
+    const una = async () => (await sesion.pedir('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: ANCHO, height: ALTO, scale: 1 } })).data
     // Y se captura hasta que dos capturas seguidas den lo mismo: la pantalla ya quedo quieta.
-    let data = await capturar()
+    let data = await una()
     for (let intento = 0; intento < 5; intento++) {
-      const otra = await capturar()
+      const otra = await una()
       if (otra === data) break
       data = otra
     }
-    const imagen = Buffer.from(data, 'base64')
+    return Buffer.from(data, 'base64')
+  }
+  const guardar = (imagen, veces) => {
     for (let i = 0; i < veces; i++) writeFileSync(path.join(carpeta, `c-${String(++cuadros).padStart(4, '0')}.png`), imagen)
   }
+  /** Una pausa: la pantalla de ahora, durante `veces` cuadros (con --lento, mas). */
+  const cuadro = async (veces = 1) => guardar(await capturar(), veces * LENTO)
+  /** Un paso de un movimiento: un solo cuadro (con --lento el movimiento tiene mas pasos, no cuadros repetidos). */
+  const paso = async () => guardar(await capturar(), 1)
+
+  /** Anota en que cuadro empieza una parte, para quien arma un video con estos cuadros. */
+  const marcar = (nombre) => { marcas[nombre] = cuadros + 1 }
 
   const puntero = { x: 520, y: 330 }
   /** Lleva el puntero hasta un punto, de a pasos, con un cuadro en cada uno. */
   async function ir(x, y, pasos = 9, apretado = false) {
+    pasos *= LENTO
     const desde = { ...puntero }
     for (let i = 1; i <= pasos; i++) {
       const t = i / pasos
@@ -155,7 +176,7 @@ try {
       puntero.y = Math.round(desde.y + (y - desde.y) * suave)
       await sesion.pedir('Input.dispatchMouseEvent', { type: 'mouseMoved', x: puntero.x, y: puntero.y, ...(apretado ? { button: 'left', buttons: 1 } : {}) })
       await enLaPagina(`window.demoPuntero(${puntero.x}, ${puntero.y})`)
-      await cuadro()
+      await paso()
     }
   }
   const boton = (tipo, veces = 1) => sesion.pedir('Input.dispatchMouseEvent', { type: tipo, x: puntero.x, y: puntero.y, button: 'left', clickCount: veces })
@@ -177,7 +198,7 @@ try {
     await sesion.pedir('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: vk })
     await pausa(120)
   }
-  const cartel = (texto) => enLaPagina(`window.demoCartel(${JSON.stringify(texto)})`)
+  const cartel = (texto) => enLaPagina(`window.demoCartel(${JSON.stringify(sinCarteles ? '' : texto)})`)
   /** El rectangulo de algo de la pagina. */
   const rectDe = (selector) => enLaPagina(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left, y: r.top, ancho: r.width, alto: r.height } })()`)
   /** El centro de algo de la interfaz del marcador (vive en su raiz cerrada). */
@@ -188,6 +209,7 @@ try {
   await enLaPagina(`window.demoPuntero(${puntero.x}, ${puntero.y})`)
 
   // 1. Marcar: arrastrar el plan mas elegido al primer lugar.
+  marcar('mover')
   await cartel('1 · Mark changes right on your page')
   await cuadro(9)
   // La tarjeta se elige entera tocando su borde: mas adentro se elige el texto que tiene.
@@ -204,6 +226,7 @@ try {
   await cuadro(6)
 
   // 2. Cambiar el texto del boton.
+  marcar('texto')
   const cta = await rectDe('.cta')
   await ir(cta.x + cta.ancho / 2, cta.y + cta.alto / 2, 8)
   await clic(2)
@@ -213,6 +236,7 @@ try {
   await cuadro(5)
 
   // 3. Dejarle una nota al titulo.
+  marcar('nota')
   const titulo = await rectDe('h1')
   await ir(titulo.x + 120, titulo.y + titulo.alto / 2, 7)
   await clic()
@@ -225,6 +249,7 @@ try {
   await cuadro(4)
 
   // 4. Mandar.
+  marcar('mandar')
   await cartel('2 · Send them to your coding agent')
   const mandar = await centroDeLaInterfaz(botonDeLaBarra('Send to agent'))
   await ir(mandar.x, mandar.y, 9)
@@ -240,6 +265,7 @@ try {
   await cuadro(11)
 
   // 5. El agente lee la lista (las frases son las que mando el marcador, tal cual) y cambia el codigo.
+  marcar('agente')
   await cartel('')
   const linea = (html) => html.replace(/"([^"]*)"/g, '<b>"$1"</b>')
   const pantalla = ['<u>$</u> marcador changes', '']
@@ -256,6 +282,7 @@ try {
   await cuadro(14)
 
   // 6. El resultado: la misma pagina, con el codigo ya cambiado.
+  marcar('resultado')
   await sesion.pedir('Page.navigate', { url: url + 'after.html' })
   await pausa(600)
   await preparar()
@@ -268,7 +295,8 @@ try {
 }
 
 const segundos = cuadros / CUADROS_POR_SEGUNDO
-console.log(`${cuadros} cuadros (${segundos.toFixed(1)} s) en ${carpeta}`)
+console.log(`${cuadros} cuadros (${segundos.toFixed(1)} s a ${CUADROS_POR_SEGUNDO} por segundo) en ${carpeta}`)
+writeFileSync(path.join(carpeta, 'marcas.json'), JSON.stringify({ cuadros, ancho: ANCHO * ESCALA, alto: ALTO * ESCALA, marcas }, null, 2) + '\n')
 
 if (!sinGif) {
   const gif = path.join(DEMO, 'marcador-demo.gif')
