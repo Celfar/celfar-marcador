@@ -131,6 +131,8 @@ export const ES = Object.freeze({
     otroLugar: 'otro lugar de la pagina',
     conNota: (nota) => `, con la nota ${nota}`,
     flecha: (n, hasta, conNota) => `Flecha de ${n} a ${hasta}${conNota}`,
+    flechaDentro: (n, desde, hasta, conNota) => `Flecha dentro de ${n} (sale ${desde}, llega ${hasta})${conNota}`,
+    flechaCorta: (n, lugar, conNota) => `Flecha corta sobre ${n} (${lugar})${conNota}`,
     cajaEntera: (n, conNota) => `Caja alrededor de ${n}${conNota}`,
     cajaParte: (n, lugar, conNota) => `Caja sobre una parte de ${n} (${lugar})${conNota}`,
     lapiz: (n, lugar, conNota) => `Trazo a mano sobre ${n} (${lugar})${conNota}`,

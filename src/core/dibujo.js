@@ -78,8 +78,10 @@ function centroDe(anclas) {
   return { fx: (Math.min(...fxs) + Math.max(...fxs)) / 2, fy: (Math.min(...fys) + Math.max(...fys)) / 2 }
 }
 
-export function datosDeFlecha(desde, elementoHasta, hasta, nota, idioma = ES) {
-  return { forma: 'flecha', desde: { lugar: lugarEn(desde, idioma) }, hasta: { elemento: elementoHasta, lugar: lugarEn(hasta, idioma) }, nota: limpiarNota(nota) }
+/** mismo: la flecha sale y llega al mismo elemento. Se anota solo cuando es asi. */
+export function datosDeFlecha(desde, elementoHasta, hasta, nota, idioma = ES, mismo = false) {
+  const datos = { forma: 'flecha', desde: { lugar: lugarEn(desde, idioma) }, hasta: { elemento: elementoHasta, lugar: lugarEn(hasta, idioma) }, nota: limpiarNota(nota) }
+  return mismo ? { ...datos, mismo: true } : datos
 }
 
 export function datosDeCaja(a, b, nota, idioma = ES) {
@@ -105,6 +107,10 @@ export function describirDibujo(nombre, d, idioma = ES) {
   const conNota = d?.nota ? f.conNota(cita(d.nota)) : ''
   switch (d?.forma) {
     case 'flecha':
+      // Dentro de un mismo elemento, "de X a X" no dice nada: se dice de que parte a que parte.
+      if (d.mismo && d.desde?.lugar && d.hasta?.lugar) {
+        return d.desde.lugar === d.hasta.lugar ? f.flechaCorta(nombre, d.desde.lugar, conNota) : f.flechaDentro(nombre, d.desde.lugar, d.hasta.lugar, conNota)
+      }
       return f.flecha(nombre, d.hasta?.elemento?.nombre || f.otroLugar, conNota)
     case 'caja': {
       const entera = (d.cubre?.ancho ?? 0) >= 90 && (d.cubre?.alto ?? 0) >= 90

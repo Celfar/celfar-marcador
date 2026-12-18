@@ -131,6 +131,28 @@ test('modo navegador: marca la pagina real, la pagina no ve al marcador y una re
   assert.equal(cuaderno.leer().tanda, null)
   assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-panel ol')}.children.length`), 0)
 
+  // regresion (prueba con Claude Code, 2026-12-18): una flecha arrastrada dentro de un mismo elemento
+  // dice de que parte a que parte va, no "del titulo al titulo".
+  await apretar('#mk-barra', 'Draw')
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-barra .mk-estado')}.textContent`), 'Drawing')
+  const cabeza = await evaluar(CENTRO('h1'))
+  await sesion.pedir('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cabeza.x, y: cabeza.y })
+  await sesion.pedir('Input.dispatchMouseEvent', { type: 'mousePressed', x: cabeza.x, y: cabeza.y, button: 'left', clickCount: 1 })
+  for (const paso of [100, 250, 400, 540]) {
+    await pausa(50)
+    await sesion.pedir('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cabeza.x + paso, y: cabeza.y, button: 'left', buttons: 1 })
+  }
+  await pausa(50)
+  await sesion.pedir('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cabeza.x + 540, y: cabeza.y, button: 'left', clickCount: 1 })
+  await pausa(200)
+  await apretar('#mk-panel', 'Done')
+  await hasta('la flecha en el cuaderno', () => cuaderno.leer().sinMandar.cambios === 1)
+  assert.match(cuaderno.leer().sinMandar.md, /1\. Arrow inside the "Sample shop" heading, from left to center\./)
+  await apretar('#mk-barra', 'Undo')
+  await hasta('la lista vacia despues de deshacer la flecha', () => cuaderno.leer().sinMandar.cambios === 0)
+  await apretar('#mk-barra', 'Draw')
+  assert.equal(await evaluar(`${DE_LA_INTERFAZ('#mk-barra .mk-estado')}.textContent`), 'Marking')
+
   // Marcar con el mouse: elegir el titulo y esconderlo.
   const titulo = await evaluar(CENTRO('h1'))
   await clic(sesion, titulo.x, titulo.y)

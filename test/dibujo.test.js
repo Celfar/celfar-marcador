@@ -181,3 +181,17 @@ test('una caja es "alrededor" solo si cubre 90 % o mas del ancho y tambien del a
   assert.equal(caja(50, 95), 'Caja sobre una parte de tabla (en el centro)')
   assert.equal(caja(89, 100), 'Caja sobre una parte de tabla (en el centro)')
 })
+
+test('regresion: una flecha que sale y llega al mismo elemento dice dentro de que y de donde a donde', () => {
+  // Visto en la prueba con Claude Code (2026-12-18): "Flecha de titulo X a titulo X" no le dice nada al agente.
+  const titulo = { nombre: 'titulo Novedades', ruta: 'main > h1' }
+  const dentro = datosDeFlecha({ fx: 0.1, fy: 0.5 }, titulo, { fx: 0.9, fy: 0.5 }, '', undefined, true)
+  assert.equal(dentro.mismo, true)
+  assert.equal(describirDibujo('titulo Novedades', dentro), 'Flecha dentro de titulo Novedades (sale a la izquierda, llega a la derecha)')
+  const corta = datosDeFlecha({ fx: 0.5, fy: 0.5 }, titulo, { fx: 0.55, fy: 0.5 }, 'esto', undefined, true)
+  assert.equal(describirDibujo('titulo Novedades', corta), 'Flecha corta sobre titulo Novedades (en el centro), con la nota "esto"')
+  // Entre dos elementos distintos no cambia nada, ni aparece la marca.
+  const otra = datosDeFlecha({ fx: 0.1, fy: 0.5 }, titulo, { fx: 0.9, fy: 0.5 }, '')
+  assert.equal('mismo' in otra, false)
+  assert.equal(describirDibujo('campo Buscador', otra), 'Flecha de campo Buscador a titulo Novedades')
+})

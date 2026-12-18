@@ -503,7 +503,7 @@ function anclarDibujo(d) {
 
 function datosDe(d) {
   const [a, b] = d.anclas
-  if (d.forma === 'flecha') return datosDeFlecha(a, elementoDeDibujo(b.el), b, d.nota, idioma)
+  if (d.forma === 'flecha') return datosDeFlecha(a, elementoDeDibujo(b.el), b, d.nota, idioma, a.el === b.el)
   if (d.forma === 'caja') return datosDeCaja(a, b, d.nota, idioma)
   if (d.forma === 'nota') return datosDeNota(a, d.nota, idioma)
   return datosDeTrazo(d.anclas, d.nota, idioma)

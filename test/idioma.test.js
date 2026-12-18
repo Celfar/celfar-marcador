@@ -324,3 +324,11 @@ test('el articulo de un nombre en ingles no se repite', () => {
   assert.equal(EN.ui.vaAlLado(true, 'first card'), 'It will be added before the first card.')
   assert.equal(EN.ui.vaAlLado(false, 'first card'), 'It will be added after the first card.')
 })
+
+test('regresion: en ingles, una flecha dentro de un mismo elemento dice de donde a donde', () => {
+  const titulo = { nombre: '"Plans" heading', ruta: 'main > h1' }
+  const dentro = datosDeFlecha({ fx: 0.1, fy: 0.1 }, titulo, { fx: 0.9, fy: 0.9 }, '', EN, true)
+  assert.equal(describirDibujo('"Plans" heading', dentro, EN), 'Arrow inside the "Plans" heading, from top left to bottom right')
+  const corta = datosDeFlecha({ fx: 0.5, fy: 0.5 }, titulo, { fx: 0.5, fy: 0.6 }, 'here', EN, true)
+  assert.equal(describirDibujo('"Plans" heading', corta, EN), 'Short arrow on the "Plans" heading (center), with the note "here"')
+})
