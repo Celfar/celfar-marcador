@@ -25,13 +25,22 @@ export function versionDeNodeSirve(version, minimo = 22) {
   return Number.isInteger(mayor) && mayor >= minimo
 }
 
+const DIRECCION_MAX = 2000
+
+/** Lo que se pidio abrir, recortado para poder nombrarlo en un mensaje de error. */
+export function direccionParaMostrar(texto) {
+  const t = typeof texto === 'string' ? texto.replace(/\s+/g, ' ').trim() : ''
+  return t.length > 120 ? t.slice(0, 120) + '...' : t
+}
+
 /**
  * La direccion completa de lo que se quiere marcar, o null si no es una pagina web. Sin esquema,
  * lo que corre en esta PC va por http y lo de afuera por https.
  */
 export function direccionDe(texto) {
   const limpio = String(texto ?? '').trim()
-  if (!limpio) return null
+  // Una direccion es corta y de un solo renglon: lo demas no se le pasa a un navegador ni se repite.
+  if (!limpio || limpio.length > DIRECCION_MAX || /[\s\u0000-\u001f\u007f]/.test(limpio)) return null
   const conEsquema = /^[a-z][a-z0-9+.-]*:\/\//i.test(limpio)
   if (!conEsquema && /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(limpio)) return null
   const host = conEsquema ? '' : limpio.split(/[/?#]/)[0]
@@ -145,7 +154,7 @@ export function leerComando(argv, entorno = {}) {
     } else if (parte.startsWith('-') || direccion) throw falla('noEntiendo', { clave: parte })
     else {
       direccion = direccionDe(parte)
-      if (!direccion) throw falla('direccionMala', { direccion: parte })
+      if (!direccion) throw falla('direccionMala', { direccion: direccionParaMostrar(parte) })
     }
   }
   if (tipo) return { tipo, idioma }
@@ -154,11 +163,14 @@ export function leerComando(argv, entorno = {}) {
   return { tipo: 'abrir', direccion, puerto, abrirNavegador, puente: puente || !abrirNavegador, privado, navegador, idioma }
 }
 
-/** La direccion del puente que abre ese sitio. Un sitio de esta PC se abre con sus scripts, para poder entrar. */
-export function urlParaAbrir(puerto, direccion) {
+/**
+ * La direccion del puente que abre ese sitio. Un sitio de esta PC se abre con sus scripts, para poder
+ * entrar. llave es la de esta sesion: sin ella el puente del comando no abre nada.
+ */
+export function urlParaAbrir(puerto, direccion, llave = '') {
   const sitio = parsearSitio(direccion)
   const local = Boolean(sitio && esSitioLocal(sitio.host))
-  return `http://localhost:${puerto}/abrir?sitio=${encodeURIComponent(direccion)}${local ? '&scripts=si' : ''}`
+  return `http://localhost:${puerto}/abrir?sitio=${encodeURIComponent(direccion)}${local ? '&scripts=si' : ''}${llave ? `&llave=${encodeURIComponent(llave)}` : ''}`
 }
 
 /**

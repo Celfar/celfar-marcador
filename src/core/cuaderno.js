@@ -2,15 +2,20 @@
 // mando con "Send to agent" y el texto que lee el agente. Puro: no sabe de navegadores ni de red.
 
 import { ES } from './idioma/es.js'
+import { sinRaros } from './texto.js'
 
 // Tope de lo que se acepta en un aviso: la lista de cambios de una pagina no pasa de esto.
 const AVISO_MAX = 2 * 1024 * 1024
 
+// Mas cambios que estos en una pagina no los marca una persona.
+const CAMBIOS_MAX = 5000
+
 const textoHasta = (valor, tope) => (typeof valor === 'string' && valor.length <= tope ? valor : null)
 
 /**
- * Lo que aviso el marcador, ya revisado: { cambios, md, json, pagina, sitio, enviado }. null si no
- * tiene la forma esperada o es mas grande de lo que puede ser una lista de cambios.
+ * Lo que aviso el marcador, ya revisado: { cambios, md, json, pagina, sitio, doc, enviado }. null si
+ * no tiene la forma esperada o es mas grande de lo que puede ser una lista de cambios. doc es el
+ * numero que el marcador le pone a cada documento: asi se sabe de que pagina es cada lista.
  */
 export function leerAviso(carga) {
   if (typeof carga !== 'string' || carga.length > AVISO_MAX) return null
@@ -23,8 +28,17 @@ export function leerAviso(carga) {
   if (!dato || typeof dato !== 'object' || Array.isArray(dato)) return null
   const md = textoHasta(dato.md, AVISO_MAX)
   const json = textoHasta(dato.json, AVISO_MAX)
-  if (!Number.isInteger(dato.cambios) || dato.cambios < 0 || md === null || json === null) return null
-  return { cambios: dato.cambios, md, json, pagina: textoHasta(dato.pagina, 2000) ?? '', sitio: textoHasta(dato.sitio, 2000) ?? '', enviado: dato.enviado === true }
+  if (!Number.isInteger(dato.cambios) || dato.cambios < 0 || dato.cambios > CAMBIOS_MAX || md === null || json === null) return null
+  const doc = textoHasta(dato.doc, 64) ?? ''
+  return {
+    cambios: dato.cambios,
+    md: sinRaros(md),
+    json,
+    pagina: sinRaros(textoHasta(dato.pagina, 2000) ?? ''),
+    sitio: sinRaros(textoHasta(dato.sitio, 2000) ?? ''),
+    doc: /^[\w-]*$/.test(doc) ? doc : '',
+    enviado: dato.enviado === true,
+  }
 }
 
 const sumarCambios = (paginas) => paginas.reduce((suma, p) => suma + p.cambios, 0)
@@ -57,8 +71,15 @@ export function crearCuaderno({ alEnviar = () => {} } = {}) {
     return tanda
   }
 
-  /** La pagina abierta aviso como quedo su lista (ya pasada por leerAviso). Si viene con enviado, cierra la tanda. */
+  /**
+   * Una pagina aviso como quedo su lista (ya pasada por leerAviso). Si viene con enviado, cierra la tanda.
+   * Cada documento trae su numero (doc): la lista de un documento reemplaza a la suya y a ninguna otra.
+   * Asi otra pestana, un marco o una recarga no repiten ni pisan lo que marco otro documento.
+   */
   function anotar(estado) {
+    const doc = estado.doc || ''
+    if (actual && (actual.doc || '') !== doc) paginaNueva()
+    if (doc) anteriores = anteriores.filter((p) => p.doc !== doc)
     actual = estado
     if (estado.enviado) enviar()
   }

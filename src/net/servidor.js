@@ -9,6 +9,13 @@
 // - Dos origenes: el de control (inicio, /abrir, sitio de la PC con ingreso) y el de contenido (copias
 //   de sitios de afuera). Lo que corre en una copia de afuera no llega a lo de control.
 // - Al origen de control solo se entra escribiendo la direccion o desde sus propias paginas.
+//
+// Reglas que sumo la auditoria del 2026-12-18 (el puente ahora recibe lo marcado):
+// - Sin scripts, toda respuesta del sitio (no solo las paginas) sale con una politica que no deja
+//   correr nada y con nosniff: un SVG o un XML abierto en un marco tambien es un documento.
+// - Con un comando escuchando, /abrir pide la llave de esta sesion: un enlace de afuera no abre nada.
+// - La clave con la que el marcador entrega los cambios se cambia cada vez que se abre un sitio.
+// - Con soloLeer (el modo navegador) el puente no sirve paginas: solo entrega lo marcado.
 
 import { randomUUID } from 'node:crypto'
 import http from 'node:http'
@@ -26,6 +33,7 @@ import {
   reescribirCss,
   cabecerasLimpias,
   politicaSinScripts,
+  POLITICA_DE_RECURSO,
   esHtml,
   esCss,
   paginaDeAviso,
@@ -58,9 +66,12 @@ const origenDe = (esquema, host) => `${esquema}://${String(host).toLowerCase()}`
  * fetchFn y resolver se pueden reemplazar en los tests.
  * Con un cuaderno (lo pasa el comando) el puente recibe del marcador lo que se va marcando y se lo
  * entrega a quien lo pida desde esta PC; clave es lo que el marcador tiene que mostrar para escribir.
- * @param {{ config: any, raiz: string, fetchFn?: typeof fetch, resolver?: (nombre: string) => Promise<string[]>, log?: (...datos: any[]) => void, cuaderno?: any, clave?: string }} opciones
+ * llave, si viene, es lo que tiene que traer /abrir: la conocen el comando y la pagina de inicio.
+ * @param {{ config: any, raiz: string, fetchFn?: typeof fetch, resolver?: (nombre: string) => Promise<string[]>, log?: (...datos: any[]) => void, cuaderno?: any, clave?: string, llave?: string }} opciones
  */
-export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolver = resolverDns, log = () => {}, cuaderno = null, clave = randomUUID() }) {
+export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolver = resolverDns, log = () => {}, cuaderno = null, clave = randomUUID(), llave = '' }) {
+  // La clave de escritura dura lo que dura un sitio abierto: la pagina anterior no se la queda.
+  let claveActual = clave
   const carpetaMarcador = path.join(raiz, 'marcador')
   const carpetaCore = path.join(raiz, 'src', 'core')
 
@@ -169,7 +180,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
       prefijoMarcador: config.prefijoMarcador,
       sitioOriginal: origen,
       idioma: idioma.codigo,
-      clave: cuaderno ? clave : '',
+      clave: cuaderno ? claveActual : '',
       conScripts: abierto.scripts,
       conIngreso,
     }
@@ -225,6 +236,14 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
     }
 
     const tipo = respuesta.headers.get('content-type') || ''
+    if (!ctx.conScripts) {
+      // Sin scripts quiere decir sin scripts en todo lo que venga del sitio: un SVG, un XML o un archivo
+      // sin tipo abiertos en un marco son documentos y correrian lo suyo. Las paginas llevan mas abajo
+      // su propia politica, que deja pasar solo al marcador.
+      cabeceras['content-security-policy'] = POLITICA_DE_RECURSO
+      cabeceras['x-content-type-options'] = 'nosniff'
+      if (!tipo.trim()) cabeceras['content-type'] = 'application/octet-stream'
+    }
     if (esHtml(tipo) || esCss(tipo)) {
       const texto = await leerTexto(respuesta)
       if (texto === null) {
@@ -236,8 +255,6 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
         return res.end(reescribirCss(texto, ctx))
       }
       cabeceras['content-type'] = 'text/html; charset=utf-8'
-      // Un documento nuevo en la pestana (otra pagina o una recarga): lo marcado en el anterior se guarda.
-      if (cuaderno && req.headers['sec-fetch-dest'] === 'document') cuaderno.paginaNueva()
       // Sin scripts quiere decir sin scripts: lo que el filtro no saque, el navegador no lo corre.
       if (!ctx.conScripts) cabeceras['content-security-policy'] = politicaSinScripts(req.headers.host, config.prefijoMarcador)
       if (!conIngreso && limpiarContenido) {
@@ -255,10 +272,16 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
   }
 
   function abrir(req, res, url) {
+    // Con un comando escuchando, abrir un sitio es decidir que va a leer el agente: lo pide la persona
+    // (el comando o la pagina de inicio, que traen la llave), no un enlace que llego de otro lado.
+    if (llave && url.searchParams.get('llave') !== llave) {
+      return responderHtml(res, 403, aviso('sinLlave'))
+    }
     const sitio = parsearSitio(url.searchParams.get('sitio') || '')
     if (!sitio) {
       return responderHtml(res, 400, aviso('direccionMala'))
     }
+    claveActual = randomUUID()
     const principal = origenDe(sitio.esquema, sitio.host)
     const cambio = principal !== abierto.principal
     abierto = {
@@ -299,7 +322,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
   async function cambios(req, res, url, enControl) {
     const desde = req.headers['sec-fetch-site']
     if (req.method === 'POST') {
-      if (desde !== 'same-origin' || req.headers['x-marcador-clave'] !== clave) return responderJson(res, 403, { error: 'no' })
+      if (config.soloLeer || desde !== 'same-origin' || req.headers['x-marcador-clave'] !== claveActual) return responderJson(res, 403, { error: 'no' })
       let cuerpo
       try {
         cuerpo = await leerCuerpo(req, config.avisoMaxBytes)
@@ -337,6 +360,8 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
     const pm = config.prefijoMarcador
 
     if (cuaderno && url.pathname === pm + '/cambios') return cambios(req, res, url, enControl)
+    // En el modo navegador la pagina se marca en su propia ventana: el puente solo entrega lo marcado.
+    if (config.soloLeer) return responderHtml(res, 404, aviso('soloCambios'))
     if (url.pathname.startsWith(pm + '/core/')) {
       return servirArchivo(res, carpetaCore, url.pathname.slice(pm.length + '/core/'.length))
     }
@@ -369,7 +394,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
       return responderHtml(res, 403, aviso('entrarEscribiendo'))
     }
 
-    if (url.pathname === '/') return responderHtml(res, 200, paginaDeInicio(textos))
+    if (url.pathname === '/') return responderHtml(res, 200, paginaDeInicio(textos, { llave }))
     if (url.pathname === '/abrir') return abrir(req, res, url)
 
     if (destino) {

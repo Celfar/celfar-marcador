@@ -263,6 +263,8 @@ export const EN = Object.freeze({
       sitioCerrado: ['That site is not open', 'The marker only shows the site you opened. Open it from the start page.'],
       entrarEscribiendo: ['Request from another site', 'You get to the marker by typing its address, not from another page.'],
       rutaAjenaInicio: ['Not found', 'That path does not belong to the bridge. Open a site from the start page.'],
+      sinLlave: ['Open it from the start page', 'This link does not come from your Marcador session. Open the site from the start page, or run the command again.'],
+      soloCambios: ['Nothing to see here', 'The page is being marked in its own browser window. This address only hands the changes to the command.'],
       fallo: ['Something failed in the bridge', 'Try again. If it keeps happening, close the marker and open it again.'],
     }),
   }),

@@ -5,7 +5,7 @@
 
 import readline from 'node:readline'
 import { crearMcp, HERRAMIENTAS } from './core/mcp.js'
-import { direccionDe } from './core/cli.js'
+import { direccionDe, direccionParaMostrar } from './core/cli.js'
 import { crearCuaderno, paraElAgente } from './core/cuaderno.js'
 import { falla, mensajeDe } from './core/errores.js'
 import { idiomaDe } from './core/idioma/index.js'
@@ -29,9 +29,17 @@ export function servirMcp({ raiz, version, idioma: codigo = 'en', puerto = null,
   // La ultima tanda que ya se le entrego al agente: esperar es esperar una mas nueva que esa.
   let entregada = 0
 
+  // Las paginas se abren de a una: dos pedidos juntos no dejan dos navegadores, ni uno sin dueno.
+  let turno = Promise.resolve()
+  function abrirEnTurno(argumentos) {
+    const resultado = turno.then(() => abrir(argumentos))
+    turno = resultado.then(() => {}, () => {})
+    return resultado
+  }
+
   async function abrir(argumentos) {
     const direccion = typeof argumentos.url === 'string' ? direccionDe(argumentos.url) : null
-    if (!direccion) throw falla('direccionMala', { direccion: String(argumentos.url ?? '') })
+    if (!direccion) throw falla('direccionMala', { direccion: direccionParaMostrar(argumentos.url) })
     for (const nombre of ['private', 'bridge']) {
       if (argumentos[nombre] !== undefined && typeof argumentos[nombre] !== 'boolean') throw falla('argumentoMalo', { nombre })
     }
@@ -77,7 +85,7 @@ export function servirMcp({ raiz, version, idioma: codigo = 'en', puerto = null,
     instrucciones: t.instrucciones,
     textoDeError: (error) => mensajeDe(error, idioma),
     herramientas: [
-      { ...HERRAMIENTAS.abrir, ejecutar: abrir },
+      { ...HERRAMIENTAS.abrir, ejecutar: abrirEnTurno },
       { ...HERRAMIENTAS.cambios, ejecutar: cambios },
     ],
   })

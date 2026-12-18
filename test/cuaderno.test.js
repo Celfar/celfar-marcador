@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { leerAviso, crearCuaderno, paraElAgente, conEncabezado } from '../src/core/cuaderno.js'
+import { sinRaros } from '../src/core/texto.js'
 import { crearRegistro } from '../src/core/registro.js'
 import { ES } from '../src/core/idioma/es.js'
 import { EN } from '../src/core/idioma/en.js'
@@ -10,8 +11,8 @@ import { EN } from '../src/core/idioma/en.js'
 const aviso = (extra = {}) => JSON.stringify({ cambios: 2, md: '# Changes\n\n1. Hide x.', json: '{"changes":[]}', pagina: 'http://localhost:3000/', sitio: 'http://localhost:3000', ...extra })
 
 test('leerAviso acepta la lista de cambios con su forma y nada mas', () => {
-  assert.deepEqual(leerAviso(aviso()), { cambios: 2, md: '# Changes\n\n1. Hide x.', json: '{"changes":[]}', pagina: 'http://localhost:3000/', sitio: 'http://localhost:3000', enviado: false })
-  assert.deepEqual(leerAviso(aviso({ cambios: 0, pagina: undefined, sitio: 7 })), { cambios: 0, md: '# Changes\n\n1. Hide x.', json: '{"changes":[]}', pagina: '', sitio: '', enviado: false })
+  assert.deepEqual(leerAviso(aviso()), { cambios: 2, md: '# Changes\n\n1. Hide x.', json: '{"changes":[]}', pagina: 'http://localhost:3000/', sitio: 'http://localhost:3000', doc: '', enviado: false })
+  assert.deepEqual(leerAviso(aviso({ cambios: 0, pagina: undefined, sitio: 7 })), { cambios: 0, md: '# Changes\n\n1. Hide x.', json: '{"changes":[]}', pagina: '', sitio: '', doc: '', enviado: false })
   assert.equal(leerAviso('no es json'), null)
   assert.equal(leerAviso('[1,2]'), null)
   assert.equal(leerAviso('null'), null)
@@ -37,6 +38,35 @@ test('leerAviso corta lo que es demasiado grande para ser una lista de cambios',
   assert.equal(leerAviso(aviso({ md: 'x'.repeat(tope) })), null)
   assert.equal(leerAviso(aviso({ pagina: 'x'.repeat(2001) })).pagina, '')
   assert.equal(leerAviso(aviso({ pagina: 'x'.repeat(2000) })).pagina.length, 2000)
+})
+
+test('el numero de documento es corto y de letras, numeros y guiones; si no, no vale', () => {
+  assert.equal(leerAviso(aviso({ doc: 'a1b2-c3_d4' })).doc, 'a1b2-c3_d4')
+  assert.equal(leerAviso(aviso({ doc: 'x'.repeat(64) })).doc.length, 64)
+  assert.equal(leerAviso(aviso({ doc: 'x'.repeat(65) })).doc, '')
+  assert.equal(leerAviso(aviso({ doc: 'con espacio' })).doc, '')
+  assert.equal(leerAviso(aviso({ doc: 'a\nb' })).doc, '')
+  assert.equal(leerAviso(aviso({ doc: 7 })).doc, '')
+})
+
+test('regresion: una cantidad de cambios que no marca ninguna persona no entra', () => {
+  // Entraba cualquier entero (2 a la 53) y despues se repetia en "hay N cambios mas marcados".
+  assert.equal(leerAviso(aviso({ cambios: 5000 })).cambios, 5000)
+  assert.equal(leerAviso(aviso({ cambios: 5001 })), null)
+  assert.equal(leerAviso(aviso({ cambios: 2 ** 53 })), null)
+})
+
+test('regresion: lo que lee el agente no trae caracteres de control, de direccion ni invisibles', () => {
+  // Una secuencia de escape llegaba tal cual a la terminal de quien corre "marcador changes".
+  const sucio = 'uno\u001b[31m dos\u0000\u0085 tres\u202e\u200b\u2066\ufeff\u009b fin'
+  assert.equal(sinRaros(sucio), 'uno[31m dos tres fin')
+  // Los renglones y las tabulaciones de la lista quedan; el fin de linea de Windows pasa a uno solo.
+  assert.equal(sinRaros('1. a\r\n   Where: b\n\tc\rd'), '1. a\n   Where: b\n\tc\nd')
+  assert.equal(sinRaros(undefined), '')
+  const leido = leerAviso(aviso({ md: sucio, pagina: 'http://x/\u001b]0;titulo\u0007', sitio: 'http://x\u202e' }))
+  assert.equal(leido.md, 'uno[31m dos tres fin')
+  assert.equal(leido.pagina, 'http://x/]0;titulo')
+  assert.equal(leido.sitio, 'http://x')
 })
 
 // ---------- el cuaderno ----------
@@ -79,6 +109,30 @@ test('una recarga no pierde lo marcado: queda guardado y se suma a lo nuevo', ()
   c.anotar(estado(0, 'nada'))
   c.paginaNueva()
   assert.equal(c.leer().sinMandar.paginas.length, 2)
+})
+
+test('regresion: cada documento reemplaza su lista y no la de otro', () => {
+  // Sin numero de documento, otra pestana o un marco pisaban la lista de la pagina que se estaba
+  // marcando, y un pedido de pagina ajeno la dejaba repetida.
+  const c = crearCuaderno()
+  c.anotar(estado(1, 'pagina uno', { doc: 'a' }))
+  c.anotar(estado(2, 'pagina uno, dos cambios', { doc: 'a' }))
+  assert.deepEqual(c.leer().sinMandar.paginas.map((p) => p.md), ['pagina uno, dos cambios'])
+  // Otro documento: el anterior queda guardado.
+  c.anotar(estado(1, 'pagina dos', { doc: 'b' }))
+  assert.equal(c.leer().sinMandar.cambios, 3)
+  // El primero vuelve a avisar (seguia abierto en otra pestana): reemplaza lo suyo, no se repite.
+  c.anotar(estado(3, 'pagina uno, tres cambios', { doc: 'a' }))
+  assert.deepEqual(c.leer().sinMandar.paginas.map((p) => p.md), ['pagina dos', 'pagina uno, tres cambios'])
+  assert.equal(c.leer().sinMandar.cambios, 4)
+  // Un documento que no marco nada (un marco con otro marcador adentro) no borra lo de la pagina.
+  c.anotar(estado(0, 'vacio', { doc: 'marco' }))
+  assert.equal(c.leer().sinMandar.cambios, 4)
+  // Y al mandar sale todo junto, una sola vez.
+  c.anotar(estado(3, 'pagina uno, tres cambios', { doc: 'a', enviado: true }))
+  assert.equal(c.leer().tanda.cambios, 4)
+  assert.equal(c.leer().tanda.md, 'pagina dos\n\npagina uno, tres cambios')
+  assert.deepEqual(c.leer().sinMandar, { cambios: 0, md: '', paginas: [] })
 })
 
 test('mandar cierra una tanda numerada con todo lo que habia, y lo que sigue va a la proxima', () => {

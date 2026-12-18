@@ -584,15 +584,150 @@ test('quien pide puede esperar a que se mande una tanda nueva, con tope', async 
   assert.ok(Date.now() - yaEsta < 1000)
 })
 
-test('un documento nuevo en la pestana guarda lo marcado en el anterior', async (t) => {
-  const { puerto, cuaderno, mandar } = await conCuaderno(t)
-  await mandar(AVISO({ md: 'pagina uno' }))
-  // Un recurso de la pagina (una imagen, un estilo) no es un documento nuevo.
-  await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido', cabeceras: { 'sec-fetch-dest': 'iframe' } })
-  await mandar(AVISO({ md: 'pagina uno, de nuevo' }))
+test('cada documento reemplaza su propia lista y guarda la de los otros', async (t) => {
+  const { cuaderno, mandar } = await conCuaderno(t)
+  await mandar(AVISO({ md: 'pagina uno', doc: 'doc-1' }))
+  await mandar(AVISO({ md: 'pagina uno, de nuevo', doc: 'doc-1' }))
   assert.equal(cuaderno.leer().sinMandar.paginas.length, 1)
-  await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido', cabeceras: { 'sec-fetch-dest': 'document' } })
-  await mandar(AVISO({ md: 'pagina dos' }))
+  // Otro documento (una recarga, otra pagina): lo marcado en el anterior queda guardado.
+  await mandar(AVISO({ md: 'pagina dos', doc: 'doc-2' }))
   assert.equal(cuaderno.leer().sinMandar.cambios, 2)
   assert.equal(cuaderno.leer().sinMandar.md, 'pagina uno, de nuevo\n\npagina dos')
+})
+
+test('regresion: un pedido de documento que no es de la persona no repite lo marcado', async (t) => {
+  // Antes cada pedido de pagina con Sec-Fetch-Dest: document guardaba lo marcado como "pagina anterior":
+  // otra pestana, o un enlace desde otro sitio, dejaba el mismo cambio dos veces en la tanda.
+  const { puerto, cuaderno, mandar } = await conCuaderno(t)
+  await mandar(AVISO({ md: '1. Hide "Buy" button.', doc: 'doc-1' }))
+  await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido', cabeceras: { 'sec-fetch-dest': 'document', 'sec-fetch-site': 'cross-site' } })
+  await mandar(AVISO({ cambios: 2, md: '1. Hide "Buy" button.\n2. Hide "Menu" link.', doc: 'doc-1', enviado: true }))
+  assert.equal(cuaderno.leer().tanda.cambios, 2)
+  assert.equal(cuaderno.leer().tanda.md, '1. Hide "Buy" button.\n2. Hide "Menu" link.')
+})
+
+// ---------- auditoria del 2026-12-18 ----------
+
+const SVG_CON_SCRIPT = '<svg xmlns="http://www.w3.org/2000/svg"><script>parent.document.title = "corrio"</script></svg>'
+
+test('regresion: sin scripts, lo que no es una pagina tampoco puede correr nada', async (t) => {
+  // Un SVG, un XHTML, un XML o un archivo sin tipo abiertos en un marco son documentos del mismo origen
+  // que la copia: corrian su script, leian la clave del marcador y mandaban cambios inventados.
+  const tipos = { '/x.svg': 'image/svg+xml', '/x.xhtml': 'application/xhtml+xml', '/x.xml': 'text/xml', '/x.js': 'text/javascript', '/x.css': 'text/css', '/sin-tipo': null }
+  const { puerto } = await armar(t, {
+    responder: (url) => {
+      const ruta = new URL(url).pathname
+      const tipo = tipos[ruta]
+      // Response le pone text/plain a un texto sin tipo: se arma con bytes para que salga sin cabecera.
+      return new Response(new TextEncoder().encode(SVG_CON_SCRIPT), tipo ? { headers: { 'content-type': tipo } } : undefined)
+    },
+  })
+  await abrir(puerto, 'https://ejemplo.test/')
+  for (const ruta of Object.keys(tipos)) {
+    const r = await pedir(puerto, { ruta: '/s/https/ejemplo.test' + ruta, en: 'contenido' })
+    assert.equal(r.estado, 200, ruta)
+    assert.match(r.cabeceras['content-security-policy'], /script-src 'none'/, ruta)
+    assert.match(r.cabeceras['content-security-policy'], /(^|; )sandbox($|;)/, ruta)
+    assert.equal(r.cabeceras['x-content-type-options'], 'nosniff', ruta)
+  }
+  // Sin tipo, el navegador no adivina: se le dice que son bytes.
+  assert.equal((await pedir(puerto, { ruta: '/s/https/ejemplo.test/sin-tipo', en: 'contenido' })).cabeceras['content-type'], 'application/octet-stream')
+})
+
+test('sin scripts, una pagina lleva la politica que deja pasar solo al marcador, y nosniff', async (t) => {
+  const { puerto } = await armar(t, { responder: PAGINA })
+  await abrir(puerto, 'https://ejemplo.test/')
+  const r = await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })
+  assert.match(r.cabeceras['content-security-policy'], new RegExp(`^script-src http://127\\.0\\.0\\.1:${puerto}/_marcador/; object-src 'none'; base-uri 'none'$`))
+  assert.equal(r.cabeceras['x-content-type-options'], 'nosniff')
+})
+
+test('con scripts (un sitio de la PC para entrar) los recursos pasan como vienen', async (t) => {
+  const { puerto } = await armar(t, { responder: () => new Response(SVG_CON_SCRIPT, { headers: { 'content-type': 'image/svg+xml' } }) })
+  await abrir(puerto, ZE + '/', { scripts: true })
+  const r = await pedir(puerto, { ruta: '/s/http/localhost:8788/x.svg' })
+  assert.equal(r.estado, 200)
+  assert.equal(r.cabeceras['content-security-policy'], undefined)
+})
+
+/** El puente como lo arma el comando: con cuaderno y con la llave de la sesion. */
+async function conLlave(t, extra = {}) {
+  const cuaderno = crearCuaderno()
+  /** @type {Record<string, any>} */
+  const config = { ...CONFIG, ...extra }
+  const servidor = crearServidor({ config, raiz, fetchFn: /** @type {any} */ (async () => PAGINA()), resolver: async () => ['93.184.216.34'], cuaderno, llave: 'la-llave-de-esta-sesion' })
+  await new Promise((listo) => { servidor.listen(0, '127.0.0.1', () => listo(undefined)) })
+  const puerto = /** @type {import('node:net').AddressInfo} */ (servidor.address()).port
+  config.hostControl = `localhost:${puerto}`
+  config.hostContenido = `127.0.0.1:${puerto}`
+  t.after(() => new Promise((listo) => { servidor.closeAllConnections(); servidor.close(() => listo(undefined)) }))
+  const claveDe = async () => /<meta name="marcador-clave" content="([^"]+)">/.exec((await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })).texto)?.[1] ?? ''
+  return { puerto, cuaderno, config, claveDe }
+}
+
+test('regresion: con un comando escuchando, /abrir no abre nada sin la llave de la sesion', async (t) => {
+  // Un enlace seguido desde otro programa (o una redireccion que arranca ahi) llega como si la persona
+  // hubiera escrito la direccion: abria la pagina de un atacante con scripts y con la clave de escritura.
+  const { puerto } = await conLlave(t)
+  const ataque = `/abrir?sitio=${encodeURIComponent('https://atacante.test/')}&scripts=si`
+  for (const ruta of [ataque, ataque + '&llave=', ataque + '&llave=otra']) {
+    const r = await pedir(puerto, { ruta, cabeceras: { 'sec-fetch-site': 'none' } })
+    assert.equal(r.estado, 403, ruta)
+    assert.match(r.texto, /start page/)
+  }
+  // Nada quedo abierto.
+  assert.equal((await pedir(puerto, { ruta: '/s/https/atacante.test/', en: 'contenido' })).estado, 403)
+  // Con la llave (la trae la direccion que arma el comando) se abre.
+  const bien = await pedir(puerto, { ruta: `/abrir?sitio=${encodeURIComponent('https://ejemplo.test/')}&llave=la-llave-de-esta-sesion` })
+  assert.equal(bien.estado, 302)
+})
+
+test('la pagina de inicio del comando lleva la llave en su formulario, y solo se ve en el origen de control', async (t) => {
+  const { puerto } = await conLlave(t)
+  const inicio = await pedir(puerto, { ruta: '/' })
+  assert.match(inicio.texto, /<input type="hidden" name="llave" value="la-llave-de-esta-sesion">/)
+  // Una pagina de otro sitio (o la copia abierta) no llega a leerla.
+  assert.equal((await pedir(puerto, { ruta: '/', cabeceras: { 'sec-fetch-site': 'cross-site' } })).estado, 403)
+  assert.equal((await pedir(puerto, { ruta: '/', cabeceras: { 'sec-fetch-site': 'same-site' } })).estado, 403)
+  assert.doesNotMatch((await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })).texto, /la-llave-de-esta-sesion/)
+})
+
+test('sin comando (el puente suelto) el inicio no lleva llave y /abrir anda como siempre', async (t) => {
+  const { puerto } = await armar(t, { responder: PAGINA })
+  assert.doesNotMatch((await pedir(puerto, { ruta: '/' })).texto, /name="llave"/)
+  assert.equal((await abrir(puerto, 'https://ejemplo.test/')).estado, 302)
+})
+
+test('regresion: la clave de escritura cambia cada vez que se abre un sitio', async (t) => {
+  // La clave era una sola por proceso: una pagina abierta antes la conservaba y seguia pudiendo escribir.
+  const { puerto, cuaderno, claveDe } = await conLlave(t)
+  const abrirCon = (sitio) => pedir(puerto, { ruta: `/abrir?sitio=${encodeURIComponent(sitio)}&llave=la-llave-de-esta-sesion` })
+  await abrirCon('https://ejemplo.test/')
+  const vieja = await claveDe()
+  await abrirCon('https://ejemplo.test/')
+  const nueva = await claveDe()
+  assert.match(vieja, /^[0-9a-f-]{36}$/)
+  assert.notEqual(vieja, nueva)
+  const mandar = (clave) => pedir(puerto, { metodo: 'POST', ruta: RUTA, en: 'contenido', cuerpo: AVISO(), cabeceras: { 'sec-fetch-site': 'same-origin', 'x-marcador-clave': clave } })
+  assert.equal((await mandar(vieja)).estado, 403)
+  assert.equal(cuaderno.leer().sinMandar.cambios, 0)
+  assert.equal((await mandar(nueva)).estado, 200)
+})
+
+test('regresion: en el modo navegador el puente solo entrega lo marcado', async (t) => {
+  // El puente completo quedaba arrancado al lado del navegador: por /abrir se llegaba a escribir en el
+  // cuaderno de una sesion que no usa el puente.
+  const { puerto, cuaderno, config } = await conLlave(t, { soloLeer: true })
+  for (const ruta of ['/', `/abrir?sitio=${encodeURIComponent('https://ejemplo.test/')}&llave=la-llave-de-esta-sesion`, '/_marcador/marcador.js', '/s/https/ejemplo.test/']) {
+    assert.equal((await pedir(puerto, { ruta })).estado, 404, ruta)
+  }
+  assert.equal((await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })).estado, 404)
+  const escribir = await pedir(puerto, { metodo: 'POST', ruta: RUTA, en: 'contenido', cuerpo: AVISO(), cabeceras: { 'sec-fetch-site': 'same-origin', 'x-marcador-clave': '' } })
+  assert.equal(escribir.estado, 403)
+  assert.equal(cuaderno.leer().sinMandar.cambios, 0)
+  // Leer si: es lo que usa "marcador changes".
+  assert.equal(JSON.parse((await pedir(puerto, { ruta: RUTA })).texto).marcador, true)
+  // Si no hubo navegador y se sigue con el puente, vuelve a servir.
+  config.soloLeer = false
+  assert.equal((await pedir(puerto, { ruta: '/' })).estado, 200)
 })

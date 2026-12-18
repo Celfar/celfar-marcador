@@ -335,3 +335,18 @@ test('paginaDeInicio arma el formulario con los textos del idioma, escapados', (
   assert.doesNotMatch(rara, /<b>x<\/b>|<img src=x>/)
   assert.match(rara, /&lt;img src=x&gt;/)
 })
+
+test('regresion: un sitio de la PC no mete nombres del objeto como si fueran cabeceras', () => {
+  // De un sitio de la PC pasan casi todas las cabeceras, con el nombre que mande. CodeQL lo marco:
+  // un nombre como __proto__ o constructor no es una cabecera y no se copia.
+  const entradas = [['content-type', 'text/html'], ['__proto__', 'x'], ['Constructor', 'x'], ['prototype', 'x'], ['x-propia', 'si']]
+  const salida = cabecerasLimpias(entradas, { local: true })
+  assert.deepEqual(Object.keys(salida).sort(), ['cache-control', 'content-type', 'x-propia'])
+  assert.equal(Object.getPrototypeOf(salida), Object.prototype)
+})
+
+test('la pagina de inicio lleva la llave escondida solo si hay una, y escapada', () => {
+  assert.doesNotMatch(paginaDeInicio(EN.puente), /name="llave"/)
+  assert.match(paginaDeInicio(EN.puente, { llave: 'abc-123' }), /<form action="\/abrir" method="get">\n<input type="hidden" name="llave" value="abc-123">/)
+  assert.match(paginaDeInicio(EN.puente, { llave: '"><script>' }), /value="&quot;&gt;&lt;script&gt;"/)
+})

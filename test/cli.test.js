@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { leerComando, idiomaPedido, versionDeNodeSirve, comandoParaAbrir, direccionDe, urlParaAbrir } from '../src/core/cli.js'
+import { leerComando, idiomaPedido, versionDeNodeSirve, comandoParaAbrir, direccionDe, direccionParaMostrar, urlParaAbrir } from '../src/core/cli.js'
 import { falla, mensajeDe, ErrorConCodigo } from '../src/core/errores.js'
 import { ES } from '../src/core/idioma/es.js'
 import { EN } from '../src/core/idioma/en.js'
@@ -72,6 +72,13 @@ test('una direccion sin esquema: http si es de esta PC, https si es de afuera', 
   assert.equal(direccionDe('127.0.0.1:5173/panel'), 'http://127.0.0.1:5173/panel')
   assert.equal(direccionDe('example.org'), 'https://example.org')
   assert.equal(direccionDe(' https://example.org/a '), 'https://example.org/a')
+  // Una direccion es corta y de un solo renglon.
+  assert.equal(direccionDe('https://example.org/' + 'a'.repeat(1980)), 'https://example.org/' + 'a'.repeat(1980))
+  assert.equal(direccionDe('https://example.org/' + 'a'.repeat(1981)), null)
+  assert.equal(direccionDe('https://example.org/\n--flag'), null)
+  assert.equal(direccionDe('https://example.org/a\tb'), null)
+  assert.equal(direccionDe('https://example.org/a b'), null)
+  assert.equal(direccionDe('https://example.org/\u0000'), null)
   assert.equal(direccionDe('http://example.org'), 'http://example.org')
   // Lo que no es una pagina web, o no parece una direccion, no sirve.
   assert.equal(direccionDe('file:///c:/x'), null)
@@ -146,6 +153,9 @@ test('la direccion que se abre en el puente: el sitio codificado, y con scripts 
   assert.equal(urlParaAbrir(8900, 'https://example.org/precios?a=1&b=2'), 'http://localhost:8900/abrir?sitio=https%3A%2F%2Fexample.org%2Fprecios%3Fa%3D1%26b%3D2')
   assert.equal(urlParaAbrir(9100, 'http://localhost:3000/'), 'http://localhost:9100/abrir?sitio=http%3A%2F%2Flocalhost%3A3000%2F&scripts=si')
   assert.equal(urlParaAbrir(9100, 'http://127.0.0.1:5173/panel'), 'http://localhost:9100/abrir?sitio=http%3A%2F%2F127.0.0.1%3A5173%2Fpanel&scripts=si')
+  // Con la llave de la sesion (la pone el comando): sin ella su puente no abre nada.
+  assert.equal(urlParaAbrir(8900, 'https://example.org/', 'abc-123'), 'http://localhost:8900/abrir?sitio=https%3A%2F%2Fexample.org%2F&llave=abc-123')
+  assert.equal(urlParaAbrir(8900, 'http://localhost:3000/', 'a&b'), 'http://localhost:8900/abrir?sitio=http%3A%2F%2Flocalhost%3A3000%2F&scripts=si&llave=a%26b')
 })
 
 // ---------- errores con codigo ----------
@@ -210,4 +220,14 @@ test('mcp arranca el servidor para el agente: idioma y puerto del puente', () =>
   assert.equal(codigoDe(() => leerComando(['mcp', 'example.org'])), 'noEntiendo')
   assert.equal(codigoDe(() => leerComando(['mcp', '--port', '9'])), 'puertoMalo')
   assert.equal(codigoDe(() => leerComando(['mcp', '--lang'])), 'faltaValor')
+})
+
+test('lo que se pidio abrir se nombra corto y en un renglon en el mensaje de error', () => {
+  assert.equal(direccionParaMostrar('  no es\n una direccion  '), 'no es una direccion')
+  assert.equal(direccionParaMostrar('a'.repeat(120)), 'a'.repeat(120))
+  assert.equal(direccionParaMostrar('a'.repeat(121)), 'a'.repeat(120) + '...')
+  // Lo que no es texto no se convierte: un objeto con su propio toString lanzaba un error crudo.
+  assert.equal(direccionParaMostrar({ toString: 1 }), '')
+  assert.equal(direccionParaMostrar(undefined), '')
+  assert.equal(direccionParaMostrar(7), '')
 })

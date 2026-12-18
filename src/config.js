@@ -3,6 +3,8 @@
 export const CONFIG = Object.freeze({
   // En que idioma hablan el puente y el marcador: ingles, o castellano con MARCADOR_LANG=es.
   idioma: process.env.MARCADOR_LANG === 'es' ? 'es' : 'en',
+  // true cuando la pagina se marca en su propia ventana: el puente solo entrega lo marcado.
+  soloLeer: false,
   // Solo la propia PC. Nunca 0.0.0.0.
   host: '127.0.0.1',
   puerto: 8900,

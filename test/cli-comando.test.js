@@ -73,7 +73,8 @@ test('con una direccion arranca el puente, dice donde, atiende y se cierra sin d
   })
   assert.match(salida, /Marcador is ready/)
   // Un sitio de esta PC se abre con sus scripts, para poder entrar.
-  assert.equal(direccion.url, `http://localhost:${direccion.puerto}/abrir?sitio=http%3A%2F%2Flocalhost%3A3999%2Fpanel&scripts=si`)
+  // Y con la llave de esta sesion: sin ella el puente del comando no abre nada.
+  assert.match(direccion.url, new RegExp(`^http://localhost:${direccion.puerto}/abrir\\?sitio=http%3A%2F%2Flocalhost%3A3999%2Fpanel&scripts=si&llave=[0-9a-f-]{36}$`))
   assert.ok(direccion.puerto >= pedido && direccion.puerto < pedido + 20)
   const inicio = await fetch(`http://localhost:${direccion.puerto}/`, { signal: AbortSignal.timeout(5000) })
   assert.equal(inicio.status, 200)
@@ -124,12 +125,12 @@ test('de punta a punta con el puente: el marcador manda, la terminal lo dice y "
   const hijo = spawn(process.execPath, [CLI, direccion, '--no-open', '--port', String(pedido)], { env: { ...process.env, MARCADOR_LANG: '' } })
   t.after(() => { if (hijo.exitCode === null) hijo.kill() })
   let salida = ''
-  const puerto = await new Promise((listo, fallo) => {
+  const { puerto, rutaParaAbrir } = await new Promise((listo, fallo) => {
     const reloj = setTimeout(() => fallo(new Error(`el puente no arranco en ${TOPE_MS} ms. Salida: ${salida}`)), TOPE_MS)
     hijo.stdout.on('data', (d) => {
       salida += d
-      const m = /http:\/\/localhost:(\d+)\/abrir\?sitio=\S+/.exec(salida)
-      if (m) { clearTimeout(reloj); listo(Number(m[1])) }
+      const m = /http:\/\/localhost:(\d+)(\/abrir\?sitio=\S+)/.exec(salida)
+      if (m) { clearTimeout(reloj); listo({ puerto: Number(m[1]), rutaParaAbrir: m[2] }) }
     })
     hijo.on('error', fallo)
   })
@@ -140,7 +141,9 @@ test('de punta a punta con el puente: el marcador manda, la terminal lo dice y "
   assert.match(vacio.salida, /^Nothing has been marked yet\./)
 
   // Lo que hace el navegador: abrir el sitio en el puente y recibir la pagina con el marcador y su clave.
-  const abierta = await pedirHttp(puerto, { ruta: `/abrir?sitio=${encodeURIComponent(direccion)}&scripts=si` })
+  // La direccion que dijo el comando trae la llave de la sesion; armada a mano, sin llave, no abre.
+  assert.equal((await pedirHttp(puerto, { ruta: `/abrir?sitio=${encodeURIComponent(direccion)}&scripts=si` })).estado, 403)
+  const abierta = await pedirHttp(puerto, { ruta: rutaParaAbrir })
   assert.equal(abierta.estado, 302)
   const copia = await pedirHttp(puerto, { ruta: abierta.cabeceras.location, cabeceras: { 'sec-fetch-dest': 'document' } })
   assert.match(copia.texto, /<h1>Shop<\/h1>/)

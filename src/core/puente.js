@@ -196,6 +196,8 @@ export function cabecerasLimpias(entradas, { local = false } = {}) {
   const salida = { 'cache-control': 'no-store' }
   for (const [nombre, valor] of entradas) {
     const n = nombre.toLowerCase()
+    // El nombre lo elige el sitio: uno que no es de cabecera sino del objeto no se copia.
+    if (n === '__proto__' || n === 'constructor' || n === 'prototype') continue
     if (local ? CABECERAS_FUERA.has(n) : !CABECERAS_DE_AFUERA.has(n)) continue
     salida[n] = valor
   }
@@ -209,6 +211,10 @@ export function cabecerasLimpias(entradas, { local = false } = {}) {
 export function politicaSinScripts(hostDelPuente, prefijoMarcador = '/_marcador') {
   return `script-src http://${hostDelPuente}${prefijoMarcador}/; object-src 'none'; base-uri 'none'`
 }
+
+// Para lo que no es una pagina cuando el sitio se mira sin scripts: si el navegador lo abre como
+// documento (un SVG o un XML en un marco), no corre nada y queda encerrado.
+export const POLITICA_DE_RECURSO = "script-src 'none'; object-src 'none'; base-uri 'none'; sandbox"
 
 export function esHtml(tipo) {
   return /^\s*text\/html\b/i.test(tipo || '')
@@ -242,14 +248,15 @@ ${marcaDePagina(textos)}
 }
 
 /** La pagina de inicio del puente: donde se pega la direccion que se quiere marcar. */
-export function paginaDeInicio(textos = ES.puente) {
+export function paginaDeInicio(textos = ES.puente, { llave = '' } = {}) {
   const t = textos.inicio
+  const campoLlave = llave ? `\n<input type="hidden" name="llave" value="${escaparHtml(llave)}">` : ''
   return `${cabezaDePagina(textos.marca, textos)}
 <body><main class="tarjeta">
 ${marcaDePagina(textos)}
 <h1>${escaparHtml(t.titulo)}</h1>
 <p>${escaparHtml(t.texto)}</p>
-<form action="/abrir" method="get">
+<form action="/abrir" method="get">${campoLlave}
 <label for="sitio">${escaparHtml(t.direccion)}</label>
 <input id="sitio" name="sitio" type="text" inputmode="url" placeholder="${escaparHtml(t.ejemplo)}" autofocus required>
 <label class="opcion"><input type="checkbox" name="scripts" value="si"> ${escaparHtml(t.conScripts)}</label>

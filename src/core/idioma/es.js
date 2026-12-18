@@ -295,6 +295,8 @@ export const ES = Object.freeze({
       sitioCerrado: ['Ese sitio no esta abierto', 'El marcador solo muestra el sitio que abriste. Abrilo desde el inicio.'],
       entrarEscribiendo: ['Pedido de otro sitio', 'Al marcador se entra escribiendo su direccion, no desde otra pagina.'],
       rutaAjenaInicio: ['No existe', 'Esa ruta no es del puente. Abri un sitio desde el inicio.'],
+      sinLlave: ['Abrilo desde el inicio', 'Este enlace no sale de tu sesion del marcador. Abri el sitio desde la pagina de inicio o corre el comando de nuevo.'],
+      soloCambios: ['Aca no hay nada para ver', 'La pagina se esta marcando en su propia ventana. Esta direccion solo le entrega los cambios al comando.'],
       fallo: ['Algo fallo en el puente', 'Volve a intentar. Si sigue, cerra y volve a abrir el marcador.'],
     }),
   }),

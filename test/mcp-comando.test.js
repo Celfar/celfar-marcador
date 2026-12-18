@@ -180,3 +180,35 @@ test('si el cliente cierra la entrada mientras se espera, el servidor no se qued
   assert.ok(Date.now() - antes < 5000)
   await espera
 })
+
+test('regresion: varios open_page juntos no dejan puentes sin dueno ni cuelgan el cierre', async (t) => {
+  // Los pedidos se atendian a la vez: cada uno abria su puente, se guardaba solo el ultimo y al cerrar
+  // la entrada los demas quedaban escuchando y el proceso no terminaba.
+  const s = arrancar(t)
+  const respuestas = await Promise.all([1, 2, 3, 4].map(() => s.llamar('open_page', { url: 'http://127.0.0.1:1/', bridge: true })))
+  const puertos = respuestas.map((r) => {
+    assert.equal(r.result.isError, false)
+    return Number(/http:\/\/localhost:(\d+)\/abrir/.exec(r.result.content[0].text)?.[1])
+  })
+  // De a una: cada pagina nueva cierra la anterior, asi que todas quedaron en el mismo puerto.
+  assert.deepEqual(puertos, [s.puerto, s.puerto, s.puerto, s.puerto])
+  assert.equal((await pedirHttp(s.puerto, { ruta: '/_marcador/cambios' })).estado, 200)
+  assert.equal(await s.cerrar(), 0)
+  for (let puerto = s.puerto; puerto < s.puerto + 4; puerto++) {
+    await assert.rejects(fetch(`http://localhost:${puerto}/`, { signal: AbortSignal.timeout(2000) }), `quedo algo escuchando en ${puerto}`)
+  }
+})
+
+test('regresion: una direccion que no es texto, o enorme, se rechaza con un mensaje corto', async (t) => {
+  // {"url":{"toString":1}} contestaba el error crudo del motor, y 20 MB de direccion se abrian y se repetian.
+  const s = arrancar(t)
+  for (const url of [{ toString: 1 }, 'https://example.org/' + 'a'.repeat(3000), 'https://example.org/\nextra', 7]) {
+    const r = await s.llamar('open_page', { url })
+    assert.equal(r.result.isError, true)
+    const texto = r.result.content[0].text
+    assert.match(texto, /is not a web address/)
+    assert.ok(texto.length < 300, texto.slice(0, 80))
+    assert.doesNotMatch(texto, /primitive/)
+  }
+  assert.equal(await s.cerrar(), 0)
+})

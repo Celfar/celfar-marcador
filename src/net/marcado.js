@@ -4,6 +4,7 @@
 // No escribe en la salida: lo que hay para decir se le pasa a decir(clave, ...datos).
 
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { CONFIG } from '../config.js'
 import { crearServidor } from './servidor.js'
 import { abrirNavegador } from './navegador.js'
@@ -13,16 +14,27 @@ import { falla } from '../core/errores.js'
 // Cuantos puertos se prueban, de a uno, si el pedido esta ocupado. "marcador changes" busca en los mismos.
 export const PUERTOS_A_PROBAR = 20
 
-/** Pone al servidor a escuchar en el primer puerto libre desde el pedido. Devuelve el puerto. */
-function escuchar(servidor, desde) {
+/**
+ * Pone al servidor a escuchar en el primer puerto libre desde el pedido. Devuelve el puerto en el que
+ * quedo de verdad. Cada intento escucha su propio resultado: el aviso de un intento que fallo no se
+ * queda esperando para contestar con un puerto que es de otro programa.
+ */
+export function escuchar(servidor, desde, host = CONFIG.host) {
   return new Promise((listo, fallo) => {
     const probar = (puerto) => {
       if (puerto >= desde + PUERTOS_A_PROBAR) return fallo(falla('sinPuerto', { desde, hasta: desde + PUERTOS_A_PROBAR - 1 }))
-      servidor.once('error', (error) => (error.code === 'EADDRINUSE' ? probar(puerto + 1) : fallo(error)))
-      servidor.listen(puerto, CONFIG.host, () => {
-        servidor.removeAllListeners('error')
-        listo(puerto)
-      })
+      const alFallar = (error) => {
+        servidor.removeListener('listening', alEscuchar)
+        if (error.code === 'EADDRINUSE') probar(puerto + 1)
+        else fallo(error)
+      }
+      const alEscuchar = () => {
+        servidor.removeListener('error', alFallar)
+        listo(servidor.address().port)
+      }
+      servidor.once('error', alFallar)
+      servidor.once('listening', alEscuchar)
+      servidor.listen(puerto, host)
     }
     probar(desde)
   })
@@ -52,8 +64,10 @@ function abrirEnElNavegador(url) {
 export async function abrirMarcado({ raiz, direccion, cuaderno, idioma = 'en', privado = false, puente = false, navegador = '', puerto = null, abrirVentana = true, sinPantalla = false, decir = () => {} }) {
   // El puente lee con que nombres lo llaman en cada pedido: se completan despues de saber el puerto.
   /** @type {Record<string, any>} */
-  const config = { ...CONFIG, idioma }
-  const servidor = crearServidor({ config, raiz, log: () => {}, cuaderno })
+  // En el modo navegador el puente solo entrega lo marcado: no sirve paginas ni recibe nada de ellas.
+  const config = { ...CONFIG, idioma, soloLeer: !puente }
+  const llave = randomUUID()
+  const servidor = crearServidor({ config, raiz, log: () => {}, cuaderno, llave })
   const pedido = puerto ?? CONFIG.puerto
   const usado = await escuchar(servidor, pedido)
   config.puerto = usado
@@ -80,9 +94,10 @@ export async function abrirMarcado({ raiz, direccion, cuaderno, idioma = 'en', p
         throw error
       }
       decir('usoElPuente')
+      config.soloLeer = false
     }
   }
-  const url = urlParaAbrir(usado, direccion)
+  const url = urlParaAbrir(usado, direccion, llave)
   if (abrirVentana && !sinPantalla) abrirEnElNavegador(url)
   return { modo: 'puente', url, puerto: usado, termino: new Promise(() => {}), cerrar: async () => cerrarPuente() }
 }
