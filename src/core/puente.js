@@ -2,6 +2,8 @@
 // sitio se sirva desde el puente, limpiar cabeceras y armar las paginas de aviso.
 // No toca la red ni el disco: se prueba entero con node --test.
 
+import { ES } from './idioma/es.js'
+
 const ESQUEMAS = new Set(['http:', 'https:'])
 
 /** Interpreta la direccion que se pego. Devuelve null si no es http ni https. */
@@ -137,7 +139,8 @@ export function reescribirHtml(html, ctx) {
     `<meta name="marcador-sitio" content="${escaparHtml(ctx.sitioOriginal || '')}">` +
     `<link rel="stylesheet" href="${pm}/marcador.css">` +
     `<meta name="marcador-scripts" content="${ctx.conScripts ? '1' : '0'}">` +
-    `<meta name="marcador-ingreso" content="${ctx.conIngreso ? '1' : '0'}">`
+    `<meta name="marcador-ingreso" content="${ctx.conIngreso ? '1' : '0'}">` +
+    `<meta name="marcador-idioma" content="${ctx.idioma === 'es' ? 'es' : 'en'}">`
   const cuerpo = `<script type="module" src="${pm}/marcador.js"></script>`
 
   // Las marcas van primero que todo (despues del doctype) y el marcador al final de todo: asi nada de
@@ -213,17 +216,44 @@ export function esCss(tipo) {
   return /^\s*text\/css\b/i.test(tipo || '')
 }
 
-/** Pagina de aviso del puente (direccion que no responde, metodo no permitido, etc.). */
-export function paginaDeAviso(titulo, texto, { volver = '/' } = {}) {
+function cabezaDePagina(titulo, t) {
   return `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>
+<html lang="${escaparHtml(t.lang)}"><head><meta charset="utf-8"><title>${escaparHtml(titulo)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="/_marcador/inicio.css"></head>
+<link rel="stylesheet" href="/_marcador/inicio.css"></head>`
+}
+
+const marcaDePagina = (t) => `<p class="marca"><span class="hex" aria-hidden="true"></span> ${escaparHtml(t.marca)}</p>`
+
+/**
+ * Pagina de aviso del puente (direccion que no responde, metodo no permitido, etc.). textos es la
+ * parte `puente` del idioma (lang, marca, volver).
+ */
+export function paginaDeAviso(titulo, texto, { volver = '/', textos = ES.puente } = {}) {
+  return `${cabezaDePagina(titulo, textos)}
 <body class="aviso"><main class="tarjeta">
-<p class="marca"><span class="hex" aria-hidden="true"></span> Celfar Marcador</p>
+${marcaDePagina(textos)}
 <h1>${escaparHtml(titulo)}</h1>
 <p>${escaparHtml(texto)}</p>
-<p><a href="${escaparHtml(volver)}">Volver al inicio</a></p>
+<p><a href="${escaparHtml(volver)}">${escaparHtml(textos.volver)}</a></p>
+</main></body></html>`
+}
+
+/** La pagina de inicio del puente: donde se pega la direccion que se quiere marcar. */
+export function paginaDeInicio(textos = ES.puente) {
+  const t = textos.inicio
+  return `${cabezaDePagina(textos.marca, textos)}
+<body><main class="tarjeta">
+${marcaDePagina(textos)}
+<h1>${escaparHtml(t.titulo)}</h1>
+<p>${escaparHtml(t.texto)}</p>
+<form action="/abrir" method="get">
+<label for="sitio">${escaparHtml(t.direccion)}</label>
+<input id="sitio" name="sitio" type="text" inputmode="url" placeholder="${escaparHtml(t.ejemplo)}" autofocus required>
+<label class="opcion"><input type="checkbox" name="scripts" value="si"> ${escaparHtml(t.conScripts)}</label>
+<button type="submit">${escaparHtml(t.abrir)}</button>
+</form>
+<p class="pie">${escaparHtml(t.pie)}</p>
 </main></body></html>`
 }
 

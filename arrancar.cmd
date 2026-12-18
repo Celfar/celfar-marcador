@@ -6,6 +6,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "Celfar Marcador" /min node "%~dp0src\index.js"
+start "Celfar Marcador" /min node "%~dp0src\index.js" --lang es
 timeout /t 1 >nul
 start "" http://localhost:8900/

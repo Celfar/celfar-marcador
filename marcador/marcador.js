@@ -4,12 +4,13 @@
 
 import { referencia, nombreLegible, tipoDe, esDato, esTextoDePantalla, colapsar } from './core/referencias.js'
 import { crearRegistro, describir } from './core/registro.js'
-import { PIEZAS, arbolDe, lugaresPara, datosDeAgregado } from './core/piezas.js'
+import { piezasEn, arbolDe, lugaresPara, datosDeAgregado } from './core/piezas.js'
 import {
   anclar, desanclar, simplificar, rectDeCaja, fraccionCubierta, puntaDeFlecha,
   datosDeFlecha, datosDeCaja, datosDeTrazo, datosDeNota,
 } from './core/dibujo.js'
 import { limpiarNota, unaLinea } from './core/texto.js'
+import { idiomaDe } from './core/idioma/index.js'
 
 // Inyectado desde afuera (programa de escritorio, src/escritorio.js) trae su configuracion en
 // window.__marcadorConfig y sus estilos en window.__marcadorCss. Servido por el puente, las lee del HTML.
@@ -35,11 +36,14 @@ const marca = (nombre) => (config ? config[nombre] === true : metaDe(nombre)?.co
 const conScripts = marca('scripts')
 const conIngreso = marca('ingreso')
 // En una pagina con ingreso hay datos de personas en pantalla: el registro no los copia (R28).
-const SIN_DATOS = { sinDatos: conIngreso }
+// El idioma lo dice quien inyecta (la configuracion) o el puente (una marca en el HTML). Sin eso, ingles.
+const idioma = idiomaDe(config?.idioma || metaDe('idioma')?.content || 'en')
+const T = idioma.ui
+const SIN_DATOS = { sinDatos: conIngreso, idioma }
 // Tampoco la busqueda de la direccion (?buscar=un+nombre): con ingreso la pagina se anota sin ella.
 const paginaOriginal = unaLinea(conIngreso ? paginaCompleta.replace(/\?[^#]*/, '') : paginaCompleta, 500)
 
-const registro = crearRegistro()
+const registro = crearRegistro({ idioma })
 const acciones = new Map() // n del cambio -> { deshacer, rehacer }
 const estado = {
   // 'marcar': el marcador se queda con clics, teclas y envios. 'usar': la pagina anda y el marcador se corre.
@@ -249,10 +253,10 @@ function agregarPieza(piezaId, relacion) {
   const ref = estado.seleccionado
   if (!ref || !marcando() || estado.comoEstaba || !lugaresDe(ref)[relacion]) return
   // El objetivo se nombra antes de insertar: describe la pagina como estaba, no con la pieza ya puesta.
-  const datos = datosDeAgregado(piezaId, relacion, elementoDe(ref))
+  const datos = datosDeAgregado(piezaId, relacion, elementoDe(ref), idioma)
   if (!datos) return
   terminarEdicion()
-  const nuevo = construir(arbolDe(piezaId))
+  const nuevo = construir(arbolDe(piezaId, idioma))
   nuevo.classList.add('mk-nuevo')
   const poner = () => {
     if (relacion === 'dentro') ref.append(nuevo)
@@ -272,12 +276,6 @@ function agregarPieza(piezaId, relacion) {
 const SVG = 'http://www.w3.org/2000/svg'
 const ROSA = '#ff3d7f'
 const MAXIMO_NOTA = 80
-const AYUDA_DIBUJO = {
-  lapiz: 'Arrastra para hacer un trazo.',
-  caja: 'Arrastra para marcar una zona.',
-  flecha: 'Arrastra desde donde sale hasta donde llega.',
-  nota: 'Toca donde va la nota y escribila.',
-}
 // Un dibujo: { forma, anclas: [{ el, fx, fy }], nota, pantalla, grupo }. Mientras se dibuja usa
 // `pantalla` (puntos de la ventana); al terminar queda atado a los elementos que tiene abajo.
 const dibujos = []
@@ -290,7 +288,7 @@ function svg(etiqueta, atributos = {}) {
 }
 
 function elementoDeDibujo(el) {
-  return el === document.body ? { referencia: { ruta: 'body', texto: '' }, nombre: 'la pagina' } : elementoDe(el)
+  return el === document.body ? { referencia: { ruta: 'body', texto: '' }, nombre: idioma.frases.laPagina } : elementoDe(el)
 }
 
 /** El elemento que queda abajo de un punto de la ventana (el cuerpo de la pagina si no hay nada util). */
@@ -401,10 +399,10 @@ function anclarDibujo(d) {
 
 function datosDe(d) {
   const [a, b] = d.anclas
-  if (d.forma === 'flecha') return datosDeFlecha(a, elementoDeDibujo(b.el), b, d.nota)
-  if (d.forma === 'caja') return datosDeCaja(a, b, d.nota)
-  if (d.forma === 'nota') return datosDeNota(a, d.nota)
-  return datosDeTrazo(d.anclas, d.nota)
+  if (d.forma === 'flecha') return datosDeFlecha(a, elementoDeDibujo(b.el), b, d.nota, idioma)
+  if (d.forma === 'caja') return datosDeCaja(a, b, d.nota, idioma)
+  if (d.forma === 'nota') return datosDeNota(a, d.nota, idioma)
+  return datosDeTrazo(d.anclas, d.nota, idioma)
 }
 
 function ponerPendiente(d) {
@@ -879,7 +877,7 @@ function guardar() {
   if (registro.vacio()) return
   const { json, md } = exportar()
   const fecha = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')
-  const base = `cambios-${hostSitio.replace(/[^a-z0-9.-]/gi, '_')}-${fecha}`
+  const base = `${T.archivo}-${hostSitio.replace(/[^a-z0-9.-]/gi, '_')}-${fecha}`
   bajarArchivo(`${base}.json`, json, 'application/json')
   setTimeout(() => bajarArchivo(`${base}.md`, md, 'text/markdown'), 300)
   estado.guardado = true
@@ -896,31 +894,31 @@ function montarBarra() {
   const barra = crear('div')
   barra.id = 'mk-barra'
   barra.setAttribute('role', 'toolbar')
-  barra.setAttribute('aria-label', 'Celfar Marcador')
+  barra.setAttribute('aria-label', T.nombre)
   const estadoEl = crear('span', 'mk-estado')
-  estadoEl.append(crear('span', 'mk-punto'), crear('span', '', 'Marcador encendido'))
+  estadoEl.append(crear('span', 'mk-punto'), crear('span', '', T.encendido))
   ui.sitio = crear('span', 'mk-sitio', hostSitio)
   const modos = crear('span', 'mk-modos')
   modos.setAttribute('role', 'group')
-  modos.setAttribute('aria-label', 'Que hace un clic en la pagina')
-  ui.modoMarcar = boton('Marcar', () => {
+  modos.setAttribute('aria-label', T.queHaceUnClic)
+  ui.modoMarcar = boton(T.marcar, () => {
     apagarDibujo()
     cambiarModo('marcar')
-  }, 'Los clics seleccionan y no llegan a la pagina')
-  ui.modoUsar = boton('Usar la pagina', () => cambiarModo('usar'), 'La pagina anda como siempre: entrar, ir a otra seccion')
+  }, T.marcarTitulo)
+  ui.modoUsar = boton(T.usar, () => cambiarModo('usar'), T.usarTitulo)
   modos.append(ui.modoMarcar, ui.modoUsar)
-  ui.dibujar = boton('Dibujar', alternarDibujar, 'Dibujar encima de la pagina: lapiz, caja, flecha y nota')
-  ui.cuenta = crear('span', 'mk-cuenta', '0 cambios')
+  ui.dibujar = boton(T.dibujar, alternarDibujar, T.dibujarTitulo)
+  ui.cuenta = crear('span', 'mk-cuenta', T.cambios(0))
   ui.cuenta.setAttribute('aria-live', 'polite')
-  ui.deshacer = boton('Deshacer', deshacerUltimo, 'Deshacer el ultimo cambio (Ctrl+Z)')
-  ui.comoEstaba = boton('Como estaba', alternarComoEstaba, 'Ver la pagina sin los cambios')
-  ui.guardar = boton('Bajar copia', guardar, 'Baja una copia de los cambios a esta compu. No hace falta para terminar: alcanza con escribir "listo" en el chat de Claude.')
+  ui.deshacer = boton(T.deshacer, deshacerUltimo, T.deshacerTitulo)
+  ui.comoEstaba = boton(T.comoEstaba, alternarComoEstaba, T.comoEstabaTitulo)
+  ui.guardar = boton(T.bajar, guardar, T.bajarTitulo)
   // Si la barra tapa algo de la pagina (los botones de abajo de un programa), se pasa arriba.
-  ui.correr = boton('Barra arriba', () => {
+  ui.correr = boton(T.barraArriba, () => {
     const corrido = document.body.classList.toggle('mk-corrido')
-    ui.correr.textContent = corrido ? 'Barra abajo' : 'Barra arriba'
+    ui.correr.textContent = corrido ? T.barraAbajo : T.barraArriba
     actualizarCaja()
-  }, 'Pasar esta barra arriba o abajo, por si tapa algo de la pagina')
+  }, T.barraTitulo)
   barra.append(estadoEl, ui.sitio, modos, ui.dibujar, crear('span', 'mk-espacio'), ui.cuenta, ui.deshacer, ui.comoEstaba, ui.correr, ui.guardar)
   document.body.append(barra)
 }
@@ -938,11 +936,11 @@ function boton(texto, alClic, titulo) {
 
 function actualizarBarra() {
   const n = registro.lista().length
-  ui.cuenta.textContent = n === 1 ? '1 cambio' : `${n} cambios`
+  ui.cuenta.textContent = T.cambios(n)
   ui.deshacer.disabled = n === 0 || estado.comoEstaba
   ui.guardar.disabled = n === 0 || estado.comoEstaba
   ui.comoEstaba.disabled = n === 0
-  ui.comoEstaba.textContent = estado.comoEstaba ? 'Como quedo' : 'Como estaba'
+  ui.comoEstaba.textContent = estado.comoEstaba ? T.comoQuedo : T.comoEstaba
   ui.comoEstaba.classList.toggle('mk-activo', estado.comoEstaba)
   document.body.classList.toggle('mk-modo-original', estado.comoEstaba)
   for (const [b, modo] of [[ui.modoMarcar, 'marcar'], [ui.modoUsar, 'usar']]) {
@@ -961,42 +959,42 @@ function actualizarBarra() {
 function montarPanel() {
   const panel = crear('aside')
   panel.id = 'mk-panel'
-  panel.setAttribute('aria-label', 'Elemento seleccionado')
+  panel.setAttribute('aria-label', T.seleccionado)
   const cab = crear('div', 'mk-cab')
-  ui.tipo = crear('span', 'mk-tipo', 'Nada seleccionado')
-  ui.quitar = boton('Soltar', () => seleccionar(null), 'Dejar de tener esto seleccionado (Esc). No borra nada.')
+  ui.tipo = crear('span', 'mk-tipo', T.nada)
+  ui.quitar = boton(T.soltar, () => seleccionar(null), T.soltarTitulo)
   ui.quitar.classList.add('mk-chico')
   // En una ventana chica el panel tapa parte de la pagina: se pasa al otro costado.
-  ui.lado = boton('Al otro lado', () => document.body.classList.toggle('mk-panel-izquierda'), 'Pasar este panel al otro costado, por si tapa lo que queres marcar')
+  ui.lado = boton(T.otroLado, () => document.body.classList.toggle('mk-panel-izquierda'), T.otroLadoTitulo)
   ui.lado.classList.add('mk-chico')
   const botonesDeCab = crear('span', 'mk-cab-botones')
   botonesDeCab.append(ui.lado, ui.quitar)
   cab.append(ui.tipo, botonesDeCab)
-  ui.nombre = crear('p', 'mk-nombre', 'Hace clic en algo de la pagina para seleccionarlo.')
+  ui.nombre = crear('p', 'mk-nombre', T.clicParaSeleccionar)
   ui.controles = crear('div', 'mk-controles')
-  ui.esconder = boton('Esconder', () => {
+  ui.esconder = boton(T.esconder, () => {
     const el = estado.seleccionado
     if (!el) return
     esconder(el, !estaEscondido(el))
   })
-  ui.editar = boton('Cambiar texto', () => empezarEdicion(estado.seleccionado))
-  ui.contenedor = boton('Lo que lo contiene', seleccionarContenedor, 'Seleccionar el bloque que contiene a este (flecha arriba)')
-  ui.agregar = boton('Agregar', () => {
+  ui.editar = boton(T.cambiarTexto, () => empezarEdicion(estado.seleccionado))
+  ui.contenedor = boton(T.contenedor, seleccionarContenedor, T.contenedorTitulo)
+  ui.agregar = boton(T.agregar, () => {
     estado.paleta = !estado.paleta
     actualizarPanel()
-  }, 'Poner una pieza nueva (titulo, texto, boton, campo, caja, imagen, tabla) junto a lo seleccionado')
+  }, T.agregarTitulo)
   ui.controles.append(ui.esconder, ui.editar, ui.contenedor, ui.agregar)
   ui.paleta = montarPaleta()
-  ui.ayuda = crear('p', 'mk-ayuda', 'Arrastralo para moverlo.\nTira del borde para cambiarle el tamano.\nDoble clic en un texto para cambiarlo.\nLa tecla Supr lo esconde y Esc lo suelta.')
+  ui.ayuda = crear('p', 'mk-ayuda', T.ayuda)
   ui.ayuda.classList.add('mk-renglones')
   ui.estilos = montarEstilos()
   const lista = crear('div', 'mk-lista')
-  lista.append(crear('h3', '', 'Cambios'))
+  lista.append(crear('h3', '', T.cambiosTitulo))
   ui.lista = crear('ol')
   ui.listaAntes = crear('p', 'mk-vacio')
   ui.listaAntes.hidden = true
   // Como se termina queda siempre a la vista: el paso final es escribir "listo", no un boton.
-  ui.listaVacia = crear('p', 'mk-vacio mk-final', 'Todavia nada. Cuando termines, escribi "listo" en el chat de Claude.')
+  ui.listaVacia = crear('p', 'mk-vacio mk-final', T.todaviaNada + T.alTerminar)
   lista.append(ui.listaAntes, ui.lista, ui.listaVacia)
   ui.dibujoPanel = montarDibujoPanel()
   panel.append(cab, ui.nombre, ui.controles, ui.paleta, ui.dibujoPanel, ui.estilos, ui.ayuda, lista)
@@ -1008,9 +1006,9 @@ function montarDibujoPanel() {
   const caja = crear('div', 'mk-dibujar')
   const herramientas = crear('div', 'mk-herramientas')
   herramientas.setAttribute('role', 'group')
-  herramientas.setAttribute('aria-label', 'Que dibujar')
+  herramientas.setAttribute('aria-label', T.queDibujar)
   ui.herramientasBotones = {}
-  for (const [forma, texto] of [['lapiz', 'Lapiz'], ['caja', 'Caja'], ['flecha', 'Flecha'], ['nota', 'Nota']]) {
+  for (const [forma, texto] of Object.entries(T.formas)) {
     const b = boton(texto, () => elegirHerramienta(forma))
     b.classList.add('mk-chico')
     ui.herramientasBotones[forma] = b
@@ -1038,7 +1036,7 @@ function montarDibujoPanel() {
   const campoNota = crear('label', 'mk-campo')
   campoNota.append(ui.dibujoNotaEtiqueta, ui.dibujoNota)
   const fila = crear('div', 'mk-controles')
-  fila.append(boton('Listo', confirmarPendiente, 'Dejar anotado el dibujo (Enter)'), boton('Descartar', cancelarPendiente, 'Borrar este dibujo (Esc)'))
+  fila.append(boton(T.listo, confirmarPendiente, T.listoTitulo), boton(T.descartar, cancelarPendiente, T.descartarTitulo))
   ui.dibujoPendiente = crear('div', 'mk-pendiente')
   ui.dibujoPendiente.append(campoNota, fila)
   caja.append(herramientas, ui.dibujoAyuda, ui.dibujoPendiente)
@@ -1053,21 +1051,21 @@ function actualizarDibujoPanel() {
     b.classList.toggle('mk-activo', forma === estado.herramienta)
     b.setAttribute('aria-pressed', String(forma === estado.herramienta))
   }
-  ui.dibujoAyuda.textContent = AYUDA_DIBUJO[estado.herramienta]
+  ui.dibujoAyuda.textContent = T.ayudaForma[estado.herramienta]
   ui.dibujoPendiente.hidden = !estado.pendiente
   if (estado.pendiente) {
-    ui.dibujoNotaEtiqueta.textContent = estado.pendiente.forma === 'nota' ? 'Texto de la nota' : 'Nota de este dibujo (si queres)'
+    ui.dibujoNotaEtiqueta.textContent = estado.pendiente.forma === 'nota' ? T.textoDeNota : T.notaOpcional
   }
 }
 
 function montarPaleta() {
   const caja = crear('div', 'mk-paleta')
-  caja.append(crear('h3', '', 'Agregar una pieza'))
+  caja.append(crear('h3', '', T.agregarPieza))
   const donde = crear('div', 'mk-donde')
   donde.setAttribute('role', 'group')
-  donde.setAttribute('aria-label', 'Donde va la pieza')
+  donde.setAttribute('aria-label', T.dondeVa)
   ui.dondeBotones = {}
-  for (const [relacion, texto] of [['antes', 'Antes'], ['despues', 'Despues'], ['dentro', 'Adentro']]) {
+  for (const [relacion, texto] of Object.entries(T.relaciones)) {
     const b = boton(texto, () => {
       estado.donde = relacion
       actualizarPanel()
@@ -1079,7 +1077,7 @@ function montarPaleta() {
   ui.dondeTexto = crear('p', 'mk-ayuda')
   const piezas = crear('div', 'mk-piezas')
   ui.piezasBotones = []
-  for (const p of PIEZAS) {
+  for (const p of piezasEn(idioma)) {
     const b = boton(p.etiqueta.charAt(0).toUpperCase() + p.etiqueta.slice(1), () => agregarPieza(p.id, estado.donde))
     b.classList.add('mk-chico')
     ui.piezasBotones.push(b)
@@ -1102,10 +1100,10 @@ function actualizarPaleta(el) {
   for (const b of ui.piezasBotones) b.disabled = !hayLugar
   const nombre = nombreDe(el)
   ui.dondeTexto.textContent = !hayLugar
-    ? 'Aca no se puede poner nada. Proba con "Lo que lo contiene".'
+    ? T.sinLugar
     : estado.donde === 'dentro'
-      ? `La pieza va adentro de ${nombre}, al final.`
-      : `La pieza va ${estado.donde === 'antes' ? 'antes' : 'despues'} de ${nombre}.`.replace(/\.{4}$/, '...')
+      ? T.vaDentro(nombre)
+      : T.vaAlLado(estado.donde === 'antes', nombre).replace(/\.{4}$/, '...')
 }
 
 function campo(etiqueta, entrada) {
@@ -1120,7 +1118,7 @@ function montarEstilos() {
 
   ui.color = crear('input')
   ui.color.type = 'color'
-  ui.color.title = 'Color del texto'
+  ui.color.title = T.colorTitulo
   ui.color.addEventListener('input', () => {
     const el = estado.seleccionado
     if (el) el.style.setProperty('color', ui.color.value, 'important')
@@ -1134,7 +1132,7 @@ function montarEstilos() {
 
   ui.fondo = crear('input')
   ui.fondo.type = 'color'
-  ui.fondo.title = 'Color de fondo'
+  ui.fondo.title = T.fondoTitulo
   ui.fondo.addEventListener('input', () => {
     const el = estado.seleccionado
     if (el) el.style.setProperty('background-color', ui.fondo.value, 'important')
@@ -1150,7 +1148,7 @@ function montarEstilos() {
   ui.letra.type = 'number'
   ui.letra.min = '8'
   ui.letra.max = '200'
-  ui.letra.title = 'Tamano de letra en pixeles'
+  ui.letra.title = T.letraTitulo
   ui.letra.addEventListener('change', () => {
     const el = estado.seleccionado
     const v = Math.round(Number(ui.letra.value))
@@ -1164,7 +1162,7 @@ function montarEstilos() {
   ui.espacio.type = 'number'
   ui.espacio.min = '0'
   ui.espacio.max = '400'
-  ui.espacio.title = 'Espacio alrededor (margen) en pixeles'
+  ui.espacio.title = T.espacioTitulo
   ui.espacio.addEventListener('change', () => {
     const el = estado.seleccionado
     const v = Math.round(Number(ui.espacio.value))
@@ -1174,16 +1172,16 @@ function montarEstilos() {
     actualizarCaja()
   })
 
-  fila.append(campo('Color de letra', ui.color), campo('Color de fondo', ui.fondo), campo('Tamano de letra', ui.letra), campo('Espacio alrededor', ui.espacio))
+  fila.append(campo(T.color, ui.color), campo(T.fondo, ui.fondo), campo(T.letra, ui.letra), campo(T.espacio, ui.espacio))
 
   ui.nota = crear('textarea')
   ui.nota.rows = 2
-  ui.nota.placeholder = 'Nota para Claude: "mas grande, como en el sitio de X"'
+  ui.nota.placeholder = T.notaAyuda
   ui.nota.addEventListener('change', () => {
     const el = estado.seleccionado
     if (el) cambiarNota(el, ui.nota.value)
   })
-  const notaCampo = campo('Nota', ui.nota)
+  const notaCampo = campo(T.nota, ui.nota)
   notaCampo.classList.add('mk-campo-nota')
 
   caja.append(fila, notaCampo)
@@ -1219,14 +1217,14 @@ function actualizarPanel() {
   // La ayuda de como mover y cambiar solo sirve con algo seleccionado, y se va cuando hace falta el lugar.
   ui.ayuda.hidden = !el || !!estado.herramienta || estado.paleta
   if (!el) {
-    ui.tipo.textContent = estado.herramienta ? 'Dibujar' : 'Nada seleccionado'
+    ui.tipo.textContent = estado.herramienta ? T.dibujar : T.nada
     ui.nombre.textContent = estado.herramienta
-      ? 'Dibuja encima de la pagina. Cada dibujo queda en la lista de cambios.'
+      ? T.dibujando
       : !marcando()
-      ? 'Estas usando la pagina: anda como siempre. Cuando quieras marcar algo, toca "Marcar" abajo.'
+      ? T.usando
       : estado.comoEstaba
-        ? 'Estas viendo la pagina como estaba. Volve a "Como quedo" para seguir marcando.'
-        : 'Hace clic en algo de la pagina para seleccionarlo.'
+        ? T.viendoAntes
+        : T.clicParaSeleccionar
     ui.controles.hidden = true
     ui.paleta.hidden = true
     ui.estilos.hidden = true
@@ -1238,29 +1236,29 @@ function actualizarPanel() {
   ui.agregar.classList.toggle('mk-activo', estado.paleta)
   if (estado.paleta) actualizarPaleta(el)
   if (document.activeElement !== ui.nota) actualizarEstilos(el)
-  const { tipo } = tipoDe(el)
+  const tipo = idioma.tipos[tipoDe(el).tipo]
   ui.tipo.textContent = tipo.charAt(0).toUpperCase() + tipo.slice(1)
   ui.nombre.textContent = nombreDe(el)
   ui.controles.hidden = false
   ui.quitar.hidden = false
   const oculto = estaEscondido(el)
-  ui.esconder.textContent = oculto ? 'Mostrar' : 'Esconder'
+  ui.esconder.textContent = oculto ? T.mostrar : T.esconder
   ui.editar.hidden = !puedeEditarTexto(el) || oculto
-  ui.editar.textContent = estado.editando?.el === el ? 'Listo el texto' : 'Cambiar texto'
+  ui.editar.textContent = estado.editando?.el === el ? T.listoElTexto : T.cambiarTexto
   ui.contenedor.hidden = !el.parentElement || el.parentElement === document.body
 }
 
 function actualizarLista() {
   const cambios = registro.lista()
   ui.lista.replaceChildren()
-  ui.listaVacia.textContent = (cambios.length ? '' : 'Todavia nada. ') + 'Cuando termines, escribi "listo" en el chat de Claude.'
+  ui.listaVacia.textContent = (cambios.length ? '' : T.todaviaNada) + T.alTerminar
   const ultimos = cambios.slice(-8)
   const anteriores = cambios.length - ultimos.length
   ui.listaAntes.hidden = anteriores === 0
-  ui.listaAntes.textContent = anteriores === 1 ? 'Y 1 cambio anterior.' : `Y ${anteriores} cambios anteriores.`
+  ui.listaAntes.textContent = T.anteriores(anteriores)
   // El numero es el lugar en la lista: coincide con la cuenta de la barra aunque se haya deshecho algo.
   ultimos.forEach((c, i) => {
-    const li = crear('li', '', describir(c))
+    const li = crear('li', '', describir(c, idioma))
     li.value = anteriores + i + 1
     ui.lista.append(li)
   })
@@ -1276,7 +1274,7 @@ function montarCaja() {
   caja.append(ui.etiqueta)
   for (const dir of ['e', 's', 'se']) {
     const t = crear('span', `mk-tirador mk-tirador-${dir}`)
-    t.title = dir === 'e' ? 'Ancho' : dir === 's' ? 'Alto' : 'Ancho y alto'
+    t.title = dir === 'e' ? T.ancho : dir === 's' ? T.alto : T.anchoYAlto
     t.addEventListener('pointerdown', (e) => empezarTamano(e, dir))
     caja.append(t)
   }

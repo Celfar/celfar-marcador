@@ -1,6 +1,8 @@
 // Unica configuracion del puente. Nada de estos valores va suelto en otro archivo.
 
 export const CONFIG = Object.freeze({
+  // En que idioma hablan el puente y el marcador: ingles, o castellano con MARCADOR_LANG=es.
+  idioma: process.env.MARCADOR_LANG === 'es' ? 'es' : 'en',
   // Solo la propia PC. Nunca 0.0.0.0.
   host: '127.0.0.1',
   puerto: 8900,

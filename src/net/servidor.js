@@ -28,12 +28,14 @@ import {
   esHtml,
   esCss,
   paginaDeAviso,
+  paginaDeInicio,
   esSitioLocal,
   esHostPrivado,
   esDireccionPrivada,
   cabecerasDeIda,
   cookiesDeVuelta,
 } from '../core/puente.js'
+import { idiomaDe } from '../core/idioma/index.js'
 
 const NOMBRE_DE_COOKIE = /^[\w!#$%&'*+.^`|~-]+$/
 const LIMPIAR = '"cookies", "storage"'
@@ -63,6 +65,16 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
   // El origen de contenido guarda cosas del sitio anterior hasta que se limpia con el siguiente documento.
   let limpiarContenido = false
 
+  // En que idioma habla el puente y el marcador que sirve: lo dice la configuracion.
+  const idioma = idiomaDe(config.idioma)
+  const textos = idioma.puente
+
+  /** Un aviso del puente por su clave. dato completa el texto cuando hace falta (la direccion que no responde). */
+  function aviso(clave, { dato = '', volver = '/' } = {}) {
+    const [titulo, texto] = textos.avisos[clave]
+    return paginaDeAviso(titulo, typeof texto === 'function' ? texto(dato) : texto, { volver, textos })
+  }
+
   function responderHtml(res, estado, html) {
     res.writeHead(estado, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
     res.end(html)
@@ -72,16 +84,16 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
     const limpio = path.normalize(nombre).replace(/^(\.\.(\/|\\|$))+/, '')
     const completo = path.join(carpeta, limpio)
     if (!completo.startsWith(carpeta + path.sep) && completo !== carpeta) {
-      return responderHtml(res, 404, paginaDeAviso('No existe', 'Ese archivo no es del marcador.'))
+      return responderHtml(res, 404, aviso('archivoAjeno'))
     }
     const tipo = config.tiposMime[path.extname(completo).toLowerCase()]
-    if (!tipo) return responderHtml(res, 404, paginaDeAviso('No existe', 'Ese archivo no es del marcador.'))
+    if (!tipo) return responderHtml(res, 404, aviso('archivoAjeno'))
     try {
       const datos = await readFile(completo)
       res.writeHead(200, { 'content-type': tipo, 'cache-control': 'no-store' })
       res.end(datos)
     } catch {
-      responderHtml(res, 404, paginaDeAviso('No existe', 'Ese archivo no es del marcador.'))
+      responderHtml(res, 404, aviso('archivoAjeno'))
     }
   }
 
@@ -132,17 +144,17 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
   async function proxy(req, res, destino, busqueda, { conIngreso }) {
     const lectura = req.method === 'GET' || req.method === 'HEAD'
     if (!lectura && !conIngreso) {
-      return responderHtml(res, 405, paginaDeAviso('Solo para mirar', 'El marcador no envia formularios ni cambia nada en el sitio real.'))
+      return responderHtml(res, 405, aviso('soloMirar'))
     }
     let cuerpo
     if (!lectura) {
       // El puente le cambia el origen al pedido, asi que antes revisa que venga de su propia pagina.
       if (req.headers.origin !== `http://${req.headers.host}`) {
-        return responderHtml(res, 403, paginaDeAviso('Pedido de otro sitio', 'El puente solo envia lo que sale de la pagina abierta en el marcador.'))
+        return responderHtml(res, 403, aviso('otroSitio'))
       }
       cuerpo = await leerCuerpo(req, config.cuerpoMaxBytes)
       if (cuerpo === null) {
-        return responderHtml(res, 413, paginaDeAviso('Demasiado grande', 'Eso que se quiso enviar es mas grande de lo que el puente deja pasar.'))
+        return responderHtml(res, 413, aviso('cuerpoGrande'))
       }
     }
     const origen = origenDe(destino.esquema, destino.host)
@@ -152,6 +164,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
       prefijoSitio: config.prefijoSitio,
       prefijoMarcador: config.prefijoMarcador,
       sitioOriginal: origen,
+      idioma: idioma.codigo,
       conScripts: abierto.scripts,
       conIngreso,
     }
@@ -169,7 +182,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
       respuesta = await fetchFn(objetivo, init)
     } catch (e) {
       log('sitio no responde', objetivo, e?.name || '')
-      return responderHtml(res, 502, paginaDeAviso('La direccion no responde', `No se pudo cargar ${objetivo}. Revisa la direccion, o si el sitio esta en tu PC, que este corriendo.`))
+      return responderHtml(res, 502, aviso('noResponde', { dato: objetivo }))
     }
 
     const cabeceras = cabecerasLimpias(respuesta.headers, { local: conIngreso })
@@ -187,7 +200,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
         return res.end()
       }
       if (abs.protocol !== 'http:' && abs.protocol !== 'https:') {
-        return responderHtml(res, 502, paginaDeAviso('Redireccion que no se sigue', 'El sitio mando a una direccion que no es una pagina web.'))
+        return responderHtml(res, 502, aviso('redireccionRara'))
       }
       const esquema = abs.protocol.slice(0, -1)
       if (origenDe(esquema, abs.host) === origen) {
@@ -197,7 +210,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
       // A otro sitio: se sigue solo si es de internet. Asi una pagina no usa una redireccion para
       // llegar a otro programa de esta PC o de la red de la casa.
       if (!(await esPublico(abs.host))) {
-        return responderHtml(res, 403, paginaDeAviso('Redireccion que no se sigue', 'El sitio quiso mandar a una direccion de esta PC o de la red local. Si la queres ver, abrila desde el inicio.'))
+        return responderHtml(res, 403, aviso('redireccionLocal'))
       }
       abierto.origenes.add(origenDe(esquema, abs.host))
       const rutaNueva = `${prefijoDe(esquema, abs.host, config.prefijoSitio)}${abs.pathname}${abs.search}`
@@ -210,7 +223,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
     if (esHtml(tipo) || esCss(tipo)) {
       const texto = await leerTexto(respuesta)
       if (texto === null) {
-        return responderHtml(res, 502, paginaDeAviso('Demasiado grande', 'Esa pagina es mas grande de lo que el puente puede preparar.'))
+        return responderHtml(res, 502, aviso('paginaGrande'))
       }
       if (esCss(tipo)) {
         cabeceras['content-type'] = 'text/css; charset=utf-8'
@@ -237,7 +250,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
   function abrir(req, res, url) {
     const sitio = parsearSitio(url.searchParams.get('sitio') || '')
     if (!sitio) {
-      return responderHtml(res, 400, paginaDeAviso('Esa direccion no sirve', 'Tiene que empezar con http:// o https://, por ejemplo https://celfar.com.ar o http://localhost:8816.'))
+      return responderHtml(res, 400, aviso('direccionMala'))
     }
     const principal = origenDe(sitio.esquema, sitio.host)
     const cambio = principal !== abierto.principal
@@ -271,7 +284,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
     const host = req.headers.host || ''
     const enControl = host === config.hostControl
     if (!enControl && host !== config.hostContenido) {
-      return responderHtml(res, 403, paginaDeAviso('Solo desde esta PC', 'El puente solo atiende a 127.0.0.1.'))
+      return responderHtml(res, 403, aviso('soloEstaPc'))
     }
     // Un service worker instalado desde una copia quedaria interceptando todo lo que se abra despues.
     if (req.headers['service-worker']) {
@@ -290,7 +303,7 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
 
     const destino = url.pathname.startsWith(config.prefijoSitio + '/') ? parsearRutaProxy(url.pathname, config.prefijoSitio) : null
     if (url.pathname.startsWith(config.prefijoSitio + '/') && !destino) {
-      return responderHtml(res, 404, paginaDeAviso('No existe', 'Esa ruta no es del puente.'))
+      return responderHtml(res, 404, aviso('rutaAjena'))
     }
     const origenPedido = destino ? origenDe(destino.esquema, destino.host) : ''
     const esElLocalAbierto = abierto.local && origenPedido === abierto.principal
@@ -304,16 +317,16 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
       if (destino && abierto.origenes.has(origenPedido) && !esElLocalAbierto) {
         return proxy(req, res, destino, url.search, { conIngreso: false })
       }
-      return responderHtml(res, destino ? 403 : 404, paginaDeAviso('Ese sitio no esta abierto', 'El marcador solo muestra el sitio que abriste. Abrilo desde el inicio.', { volver: `http://${config.hostControl}/` }))
+      return responderHtml(res, destino ? 403 : 404, aviso('sitioCerrado', { volver: `http://${config.hostControl}/` }))
     }
 
     // Origen de control: lo que llega desde otro sitio (un enlace, una pagina que redirige) no entra.
     const desde = req.headers['sec-fetch-site']
     if (desde && desde !== 'same-origin' && desde !== 'none') {
-      return responderHtml(res, 403, paginaDeAviso('Pedido de otro sitio', 'Al marcador se entra escribiendo su direccion, no desde otra pagina.'))
+      return responderHtml(res, 403, aviso('entrarEscribiendo'))
     }
 
-    if (url.pathname === '/') return servirArchivo(res, carpetaMarcador, 'inicio.html')
+    if (url.pathname === '/') return responderHtml(res, 200, paginaDeInicio(textos))
     if (url.pathname === '/abrir') return abrir(req, res, url)
 
     if (destino) {
@@ -323,18 +336,18 @@ export function crearServidor({ config, raiz, fetchFn = globalThis.fetch, resolv
         res.writeHead(302, { location: `http://${config.hostContenido}${req.url}`, 'cache-control': 'no-store' })
         return res.end()
       }
-      return responderHtml(res, 403, paginaDeAviso('Ese sitio no esta abierto', 'El marcador solo muestra el sitio que abriste. Abrilo desde el inicio.'))
+      return responderHtml(res, 403, aviso('sitioCerrado'))
     }
 
     // Una ruta sin prefijo (/api/..., /favicon.ico): solo se sabe de quien es si hay un sitio de la PC abierto.
     if (abierto.local) return proxy(req, res, { esquema: abierto.esquema, host: abierto.host, ruta: url.pathname }, url.search, { conIngreso: true })
-    responderHtml(res, 404, paginaDeAviso('No existe', 'Esa ruta no es del puente. Abri un sitio desde el inicio.'))
+    responderHtml(res, 404, aviso('rutaAjenaInicio'))
   }
 
   return http.createServer((req, res) => {
     manejar(req, res).catch((e) => {
       log('error', e?.message || e)
-      if (!res.headersSent) responderHtml(res, 500, paginaDeAviso('Algo fallo en el puente', 'Volve a intentar. Si sigue, cerra y volve a abrir el marcador.'))
+      if (!res.headersSent) responderHtml(res, 500, aviso('fallo'))
       else res.end()
     })
   })

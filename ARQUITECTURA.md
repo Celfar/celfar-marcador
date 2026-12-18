@@ -40,7 +40,7 @@ celfar-marcador/
   marcador/                 cliente que se inyecta en la copia del sitio o en el programa
     marcador.js             barra, panel, seleccion, arrastre, piezas, dibujo; importa src/core
     marcador.css            estilos con prefijo mk-
-    inicio.html, inicio.css pagina de inicio y de avisos del puente
+    inicio.css              estilos de la pagina de inicio y de los avisos del puente (el HTML lo arma core/puente.js)
   scripts/
     empaquetar.mjs          junta marcador.js y el nucleo en un solo archivo para inyectar
     verificar.mjs           la compuerta de calidad
@@ -60,6 +60,9 @@ celfar-marcador/
   `crearRegistro({ idioma })`) y sin el usa castellano. Ningun texto que lee la persona va suelto en
   otro modulo del nucleo. Cual va por defecto lo decide la capa de entrega.
 - **Secretos**: no hay. Sin cuentas, tokens ni `.env`.
+- **Variables de entorno**: una sola, `MARCADOR_LANG`. Con `es` el puente y el marcador hablan
+  castellano; sin ella o con otro valor, ingles. La lee `src/config.js` (y `src/escritorio.js` para
+  el programa de escritorio, donde tambien vale `--idioma es`).
 - **Datos generados**: ninguno en este repo. El registro vive en la pagina mientras se marca y
   Claude lo escribe en `maquetas/N/` del proyecto que se esta marcando.
 - **Un solo marcador**: el puente sirve `marcador/` y `src/core/` como modulos; para un programa

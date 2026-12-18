@@ -431,3 +431,44 @@ test('una respuesta que se corta a mitad de camino no tumba el puente', async (t
   assert.equal(despues.estado, 200)
   assert.equal(despues.texto, 'entero')
 })
+
+// ---------- idioma ----------
+
+test('el puente habla ingles por defecto: inicio, avisos y la marca que le deja al marcador', async (t) => {
+  const { puerto } = await armar(t, { responder: () => new Response('<html><head></head><body><p>hola</p></body></html>', { headers: { 'content-type': 'text/html' } }) })
+  const inicio = await pedir(puerto)
+  assert.equal(inicio.estado, 200)
+  assert.match(inicio.texto, /<html lang="en">/)
+  assert.match(inicio.texto, /Which screen do you want to mark\?/)
+  assert.match(inicio.texto, /<form action="\/abrir" method="get">/)
+  assert.match(inicio.cabeceras['cache-control'], /no-store/)
+  const mala = await pedir(puerto, { ruta: '/abrir?sitio=ftp%3A%2F%2Fx' })
+  assert.equal(mala.estado, 400)
+  assert.match(mala.texto, /That address will not work/)
+  assert.match(mala.texto, /Back to start/)
+  await abrir(puerto, 'https://ejemplo.test/')
+  const copia = await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })
+  assert.match(copia.texto, /<meta name="marcador-idioma" content="en">/)
+})
+
+test('con idioma es el puente habla castellano y se lo avisa al marcador', async (t) => {
+  const { puerto } = await armar(t, { extra: { idioma: 'es' }, responder: () => new Response('<html><head></head><body><p>hola</p></body></html>', { headers: { 'content-type': 'text/html' } }) })
+  const inicio = await pedir(puerto)
+  assert.match(inicio.texto, /<html lang="es">/)
+  assert.match(inicio.texto, /Que pantalla queres marcar/)
+  const mala = await pedir(puerto, { ruta: '/abrir?sitio=ftp%3A%2F%2Fx' })
+  assert.match(mala.texto, /Esa direccion no sirve/)
+  assert.match(mala.texto, /Volver al inicio/)
+  await abrir(puerto, 'https://ejemplo.test/')
+  const copia = await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })
+  assert.match(copia.texto, /<meta name="marcador-idioma" content="es">/)
+})
+
+test('si la direccion no responde, el aviso la nombra y dice que puede ser el DNS', async (t) => {
+  const { puerto } = await armar(t, { responder: () => { throw new TypeError('fetch failed') } })
+  await abrir(puerto, 'https://ejemplo.test/')
+  const r = await pedir(puerto, { ruta: '/s/https/ejemplo.test/', en: 'contenido' })
+  assert.equal(r.estado, 502)
+  assert.match(r.texto, /Could not load https:\/\/ejemplo\.test\//)
+  assert.match(r.texto, /DNS/)
+})

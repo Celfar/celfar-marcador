@@ -22,7 +22,8 @@ const ladoEs = (relacion) => (relacion === 'despues' ? 'despues' : 'antes')
 
 /**
  * Lo que tiene que traer un idioma. tipos: como se llama cada tipo de elemento. nombre: como se arma
- * el nombre legible. frases: las lineas del registro. dibujo, md y piezas: sus textos. json: la tabla
+ * el nombre legible. frases: las lineas del registro. dibujo, md y piezas: sus textos. ui: la interfaz. puente: la pagina
+ * de inicio y los avisos. json: la tabla
  * para traducir las claves de la salida (null si salen como en el codigo).
  * @typedef {object} Idioma
  * @property {string} codigo
@@ -33,6 +34,8 @@ const ladoEs = (relacion) => (relacion === 'despues' ? 'despues' : 'antes')
  * @property {Readonly<Record<string, any>>} dibujo
  * @property {Readonly<Record<string, any>>} md
  * @property {Readonly<Record<string, Readonly<Record<string, string>>>>} piezas
+ * @property {Readonly<Record<string, any>>} ui
+ * @property {Readonly<Record<string, any>>} puente
  * @property {null | { claves: Readonly<Record<string, string>>, valores: Readonly<Record<string, Readonly<Record<string, string>>>> }} json
  */
 
@@ -150,6 +153,120 @@ export const ES = Object.freeze({
     caja: Object.freeze({ etiqueta: 'caja', texto: 'Caja nueva' }),
     imagen: Object.freeze({ etiqueta: 'imagen de relleno', alt: 'Imagen de relleno' }),
     tabla: Object.freeze({ etiqueta: 'tabla', columna: 'Columna', dato: 'Dato' }),
+  }),
+
+  // Los textos de la interfaz del marcador (barra, panel, dibujos, piezas, estilos).
+  ui: Object.freeze({
+    nombre: 'Celfar Marcador',
+    encendido: 'Marcador encendido',
+    queHaceUnClic: 'Que hace un clic en la pagina',
+    marcar: 'Marcar',
+    marcarTitulo: 'Los clics seleccionan y no llegan a la pagina',
+    usar: 'Usar la pagina',
+    usarTitulo: 'La pagina anda como siempre: entrar, ir a otra seccion',
+    dibujar: 'Dibujar',
+    dibujarTitulo: 'Dibujar encima de la pagina: lapiz, caja, flecha y nota',
+    cambios: (n) => (n === 1 ? '1 cambio' : `${n} cambios`),
+    deshacer: 'Deshacer',
+    deshacerTitulo: 'Deshacer el ultimo cambio (Ctrl+Z)',
+    comoEstaba: 'Como estaba',
+    comoQuedo: 'Como quedo',
+    comoEstabaTitulo: 'Ver la pagina sin los cambios',
+    bajar: 'Bajar copia',
+    bajarTitulo: 'Baja una copia de los cambios a esta compu. No hace falta para terminar: alcanza con escribir "listo" en el chat de Claude.',
+    barraArriba: 'Barra arriba',
+    barraAbajo: 'Barra abajo',
+    barraTitulo: 'Pasar esta barra arriba o abajo, por si tapa algo de la pagina',
+    archivo: 'cambios',
+    seleccionado: 'Elemento seleccionado',
+    nada: 'Nada seleccionado',
+    soltar: 'Soltar',
+    soltarTitulo: 'Dejar de tener esto seleccionado (Esc). No borra nada.',
+    otroLado: 'Al otro lado',
+    otroLadoTitulo: 'Pasar este panel al otro costado, por si tapa lo que queres marcar',
+    clicParaSeleccionar: 'Hace clic en algo de la pagina para seleccionarlo.',
+    esconder: 'Esconder',
+    mostrar: 'Mostrar',
+    cambiarTexto: 'Cambiar texto',
+    listoElTexto: 'Listo el texto',
+    contenedor: 'Lo que lo contiene',
+    contenedorTitulo: 'Seleccionar el bloque que contiene a este (flecha arriba)',
+    agregar: 'Agregar',
+    agregarTitulo: 'Poner una pieza nueva (titulo, texto, boton, campo, caja, imagen, tabla) junto a lo seleccionado',
+    ayuda: 'Arrastralo para moverlo.\nTira del borde para cambiarle el tamano.\nDoble clic en un texto para cambiarlo.\nLa tecla Supr lo esconde y Esc lo suelta.',
+    cambiosTitulo: 'Cambios',
+    todaviaNada: 'Todavia nada. ',
+    alTerminar: 'Cuando termines, escribi "listo" en el chat de Claude.',
+    anteriores: (n) => (n === 1 ? 'Y 1 cambio anterior.' : `Y ${n} cambios anteriores.`),
+    dibujando: 'Dibuja encima de la pagina. Cada dibujo queda en la lista de cambios.',
+    usando: 'Estas usando la pagina: anda como siempre. Cuando quieras marcar algo, toca "Marcar" abajo.',
+    viendoAntes: 'Estas viendo la pagina como estaba. Volve a "Como quedo" para seguir marcando.',
+    ancho: 'Ancho',
+    alto: 'Alto',
+    anchoYAlto: 'Ancho y alto',
+    queDibujar: 'Que dibujar',
+    formas: Object.freeze({ lapiz: 'Lapiz', caja: 'Caja', flecha: 'Flecha', nota: 'Nota' }),
+    ayudaForma: Object.freeze({
+      lapiz: 'Arrastra para hacer un trazo.',
+      caja: 'Arrastra para marcar una zona.',
+      flecha: 'Arrastra desde donde sale hasta donde llega.',
+      nota: 'Toca donde va la nota y escribila.',
+    }),
+    listo: 'Listo',
+    listoTitulo: 'Dejar anotado el dibujo (Enter)',
+    descartar: 'Descartar',
+    descartarTitulo: 'Borrar este dibujo (Esc)',
+    textoDeNota: 'Texto de la nota',
+    notaOpcional: 'Nota de este dibujo (si queres)',
+    agregarPieza: 'Agregar una pieza',
+    dondeVa: 'Donde va la pieza',
+    relaciones: Object.freeze({ antes: 'Antes', despues: 'Despues', dentro: 'Adentro' }),
+    sinLugar: 'Aca no se puede poner nada. Proba con "Lo que lo contiene".',
+    vaDentro: (nombre) => `La pieza va adentro de ${nombre}, al final.`,
+    vaAlLado: (antes, nombre) => `La pieza va ${antes ? 'antes' : 'despues'} de ${nombre}.`,
+    colorTitulo: 'Color del texto',
+    fondoTitulo: 'Color de fondo',
+    letraTitulo: 'Tamano de letra en pixeles',
+    espacioTitulo: 'Espacio alrededor (margen) en pixeles',
+    color: 'Color de letra',
+    fondo: 'Color de fondo',
+    letra: 'Tamano de letra',
+    espacio: 'Espacio alrededor',
+    notaAyuda: 'Nota para Claude: "mas grande, como en el sitio de X"',
+    nota: 'Nota',
+  }),
+
+  // Lo que dice el puente: la pagina de inicio y los avisos. Cada aviso es [titulo, texto].
+  puente: Object.freeze({
+    lang: 'es',
+    marca: 'Celfar Marcador',
+    volver: 'Volver al inicio',
+    inicio: Object.freeze({
+      titulo: 'Que pantalla queres marcar',
+      texto: 'Pega la direccion de una pagina de tus sitios. Se abre una copia con el marcador encendido; el sitio real no se toca.',
+      direccion: 'Direccion',
+      ejemplo: 'https://celfar.com.ar',
+      conScripts: 'Abrir la pagina funcionando, para poder entrar con usuario (solo en sitios tuyos, o si la copia sale vacia)',
+      abrir: 'Abrir con el marcador',
+      pie: 'Corre solo en esta PC. Lo que marques lo lee Claude cuando le digas "listo".',
+    }),
+    avisos: Object.freeze({
+      archivoAjeno: ['No existe', 'Ese archivo no es del marcador.'],
+      soloMirar: ['Solo para mirar', 'El marcador no envia formularios ni cambia nada en el sitio real.'],
+      otroSitio: ['Pedido de otro sitio', 'El puente solo envia lo que sale de la pagina abierta en el marcador.'],
+      cuerpoGrande: ['Demasiado grande', 'Eso que se quiso enviar es mas grande de lo que el puente deja pasar.'],
+      noResponde: ['La direccion no responde', (objetivo) => `No se pudo cargar ${objetivo}. Revisa la direccion, o si el sitio esta en tu PC, que este corriendo. Si en tu navegador abre y aca no, puede ser el DNS de esta PC.`],
+      redireccionRara: ['Redireccion que no se sigue', 'El sitio mando a una direccion que no es una pagina web.'],
+      redireccionLocal: ['Redireccion que no se sigue', 'El sitio quiso mandar a una direccion de esta PC o de la red local. Si la queres ver, abrila desde el inicio.'],
+      paginaGrande: ['Demasiado grande', 'Esa pagina es mas grande de lo que el puente puede preparar.'],
+      direccionMala: ['Esa direccion no sirve', 'Tiene que empezar con http:// o https://, por ejemplo https://celfar.com.ar o http://localhost:8816.'],
+      soloEstaPc: ['Solo desde esta PC', 'El puente solo atiende a 127.0.0.1.'],
+      rutaAjena: ['No existe', 'Esa ruta no es del puente.'],
+      sitioCerrado: ['Ese sitio no esta abierto', 'El marcador solo muestra el sitio que abriste. Abrilo desde el inicio.'],
+      entrarEscribiendo: ['Pedido de otro sitio', 'Al marcador se entra escribiendo su direccion, no desde otra pagina.'],
+      rutaAjenaInicio: ['No existe', 'Esa ruta no es del puente. Abri un sitio desde el inicio.'],
+      fallo: ['Algo fallo en el puente', 'Volve a intentar. Si sigue, cerra y volve a abrir el marcador.'],
+    }),
   }),
 
   // El JSON en castellano sale con las claves del codigo: no hay nada que traducir.

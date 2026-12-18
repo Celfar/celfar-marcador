@@ -11,6 +11,7 @@ import {
   esHtml,
   esCss,
   paginaDeAviso,
+  paginaDeInicio,
   esSitioLocal,
   cabecerasDeIda,
   cookiesDeVuelta,
@@ -18,6 +19,8 @@ import {
   esDireccionPrivada,
   esHostPrivado,
 } from '../src/core/puente.js'
+import { ES } from '../src/core/idioma/es.js'
+import { EN } from '../src/core/idioma/en.js'
 
 const ctx = { esquema: 'https', host: 'celfar.com.ar', prefijoSitio: '/s', prefijoMarcador: '/_marcador', sitioOriginal: 'https://celfar.com.ar' }
 
@@ -98,9 +101,9 @@ test('reescribirHtml quita la CSP, los scripts y los handlers, y carga el marcad
 test('reescribirHtml avisa al marcador si la pagina corre con scripts y con ingreso', () => {
   const html = '<html><head></head><body></body></html>'
   const solo = reescribirHtml(html, ctx)
-  assert.match(solo, /<meta name="marcador-scripts" content="0"><meta name="marcador-ingreso" content="0"><html>/)
+  assert.match(solo, /<meta name="marcador-scripts" content="0"><meta name="marcador-ingreso" content="0"><meta name="marcador-idioma" content="en"><html>/)
   const todo = reescribirHtml(html, { ...ctx, conScripts: true, conIngreso: true })
-  assert.match(todo, /<meta name="marcador-scripts" content="1"><meta name="marcador-ingreso" content="1"><html>/)
+  assert.match(todo, /<meta name="marcador-scripts" content="1"><meta name="marcador-ingreso" content="1"><meta name="marcador-idioma" content="en"><html>/)
 })
 
 test('reescribirHtml conserva los scripts del sitio si se pide', () => {
@@ -289,4 +292,46 @@ test('esHostPrivado mira el nombre con o sin puerto', () => {
   for (const host of ['celfar.com.ar', 'celfar.com.ar:443', 'localhost.evil.example', 'milocalhost', '93.184.216.34:80', '[2606:4700::1111]:443']) {
     assert.equal(esHostPrivado(host), false, host)
   }
+})
+
+// ---------- idioma ----------
+
+test('reescribirHtml le avisa al marcador el idioma: castellano solo si se pide', () => {
+  const html = '<html><head></head><body></body></html>'
+  assert.match(reescribirHtml(html, { ...ctx, idioma: 'es' }), /<meta name="marcador-idioma" content="es">/)
+  assert.match(reescribirHtml(html, { ...ctx, idioma: 'en' }), /<meta name="marcador-idioma" content="en">/)
+  assert.match(reescribirHtml(html, { ...ctx, idioma: '"><script>' }), /<meta name="marcador-idioma" content="en">/)
+  // Una marca de idioma que traiga la pagina no vale: queda solo la del puente.
+  const propia = reescribirHtml('<html><head><meta name="marcador-idioma" content="es"></head><body></body></html>', ctx)
+  assert.equal((propia.match(/marcador-idioma/g) || []).length, 1)
+  assert.match(propia, /<meta name="marcador-idioma" content="en">/)
+})
+
+test('paginaDeAviso sale en el idioma de los textos, y en castellano si no se dice', () => {
+  const en = paginaDeAviso('Not found', 'That path does not belong to the bridge.', { textos: EN.puente, volver: 'http://localhost:8900/' })
+  assert.match(en, /<html lang="en">/)
+  assert.match(en, /<\/span> Marcador<\/p>/)
+  assert.match(en, /<a href="http:\/\/localhost:8900\/">Back to start<\/a>/)
+  const es = paginaDeAviso('No existe', 'Esa ruta no es del puente.')
+  assert.match(es, /<html lang="es">/)
+  assert.match(es, /Celfar Marcador/)
+  assert.match(es, /<a href="\/">Volver al inicio<\/a>/)
+})
+
+test('paginaDeInicio arma el formulario con los textos del idioma, escapados', () => {
+  const en = paginaDeInicio(EN.puente)
+  assert.match(en, /<html lang="en">/)
+  assert.match(en, /<title>Marcador<\/title>/)
+  assert.match(en, /<h1>Which screen do you want to mark\?<\/h1>/)
+  assert.match(en, /<label for="sitio">Address<\/label>/)
+  assert.match(en, /name="sitio"[^>]*placeholder="https:\/\/example\.org"/)
+  assert.match(en, /<input type="checkbox" name="scripts" value="si"> Open the page with its scripts running/)
+  assert.match(en, /<button type="submit">Open with the marker<\/button>/)
+  assert.match(en, /<p class="pie">Runs only on this machine\./)
+  const es = paginaDeInicio()
+  assert.match(es, /<h1>Que pantalla queres marcar<\/h1>/)
+  assert.match(es, /dile|digas &quot;listo&quot;/)
+  const rara = paginaDeInicio({ ...ES.puente, marca: '<b>x</b>', inicio: { ...ES.puente.inicio, titulo: '<img src=x>' } })
+  assert.doesNotMatch(rara, /<b>x<\/b>|<img src=x>/)
+  assert.match(rara, /&lt;img src=x&gt;/)
 })

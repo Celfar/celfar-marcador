@@ -1,5 +1,5 @@
 // Marcar un programa de escritorio (Electron) desde afuera, por su puerto de depuracion.
-// Uso: node src/escritorio.js <listar|inyectar|leer|captura|cerrar> [--puerto 9333] [--titulo X] [--url X] [--archivo foto.png] [--ingreso no]
+// Uso: node src/escritorio.js <listar|inyectar|leer|captura|cerrar> [--puerto 9333] [--titulo X] [--url X] [--archivo foto.png] [--ingreso no] [--idioma es]
 // El programa se abre aparte con --remote-debugging-port. Este comando solo habla con 127.0.0.1, no abre
 // puertos y no guarda nada en disco salvo la captura que se pide con --archivo.
 
@@ -142,7 +142,9 @@ export async function ejecutar(argv, deps = DEPENDENCIAS) {
       if (comando === 'inyectar') {
         const lista = valorDe(await conexion.pedir('Runtime.evaluate', { expression: PAGINA_LISTA, returnByValue: true, awaitPromise: true }))
         if (!lista) throw new Error(`La ventana "${d.title || d.url}" no termino de cargar. Proba de nuevo en unos segundos.`)
-        const config = { sitio: sitioDe(d.url), pagina: d.url, scripts: true, ingreso: opciones.ingreso !== 'no' }
+        // El marcador sale en ingles salvo que se pida castellano con --idioma es o MARCADOR_LANG=es.
+        const idioma = (opciones.idioma ?? process.env.MARCADOR_LANG) === 'es' ? 'es' : 'en'
+        const config = { sitio: sitioDe(d.url), pagina: d.url, scripts: true, ingreso: opciones.ingreso !== 'no', idioma }
         valorDe(await conexion.pedir('Runtime.evaluate', { expression: expresionDeInyeccion(config, codigo), returnByValue: true }))
         const estado = valorDe(await conexion.pedir('Runtime.evaluate', { expression: "typeof window.__marcador", returnByValue: true }))
         resultados.push({ titulo: d.title, url: d.url, marcador: estado === 'object', ingreso: config.ingreso })

@@ -7,8 +7,12 @@ import { crearServidor } from './net/servidor.js'
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
+// El idioma sale de MARCADOR_LANG; "--lang es" en la linea de comandos le gana.
+const pedido = process.argv.indexOf('--lang')
+const idioma = pedido > 0 ? (process.argv[pedido + 1] === 'es' ? 'es' : 'en') : CONFIG.idioma
+
 const servidor = crearServidor({
-  config: CONFIG,
+  config: { ...CONFIG, idioma },
   raiz,
   log: (...partes) => console.log(new Date().toISOString(), ...partes),
 })

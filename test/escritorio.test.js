@@ -84,7 +84,7 @@ test('inyectar manda la configuracion y el codigo a cada ventana, con ingreso en
   assert.match(registro.pedidos[0].parametros.expression, /readyState/)
   assert.equal(registro.pedidos[0].parametros.awaitPromise, true)
   const primera = registro.pedidos[1].parametros.expression
-  assert.match(primera, /^window\.__marcadorConfig = \{"sitio":"programa","pagina":"file:\/\/\/C:\/ze\/index\.html","scripts":true,"ingreso":true\}/)
+  assert.match(primera, /^window\.__marcadorConfig = \{"sitio":"programa","pagina":"file:\/\/\/C:\/ze\/index\.html","scripts":true,"ingreso":true,"idioma":"en"\}/)
   assert.match(primera, /\/\* marcador \*\/$/)
   assert.match(registro.pedidos[4].parametros.expression, /"sitio":"http:\/\/localhost:8788"/)
   assert.equal(salida.every((r) => r.marcador && r.ingreso), true)
@@ -195,4 +195,13 @@ test('captura no escribe en una carpeta de red, ni algo que no sea una imagen, n
   yaEsta.deps.escribirArchivo = () => { throw Object.assign(new Error('EEXIST'), { code: 'EEXIST' }) }
   await assert.rejects(ejecutar(['captura', '--titulo', 'Mostrador', '--archivo', 'x.png'], yaEsta.deps), /ya existe/)
   assert.equal(yaEsta.registro.cerradas, 1)
+})
+
+test('inyectar con --idioma es le pide castellano al marcador; cualquier otro valor es ingles', async () => {
+  const es = entorno({ respuestas: { 'Runtime.evaluate': { result: { value: 'object' } } } })
+  await ejecutar(['inyectar', '--idioma', 'es'], es.deps)
+  assert.match(es.registro.pedidos[1].parametros.expression, /"idioma":"es"\}/)
+  const otro = entorno({ respuestas: { 'Runtime.evaluate': { result: { value: 'object' } } } })
+  await ejecutar(['inyectar', '--idioma', 'fr'], otro.deps)
+  assert.match(otro.registro.pedidos[1].parametros.expression, /"idioma":"en"\}/)
 })
