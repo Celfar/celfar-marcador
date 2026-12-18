@@ -41,6 +41,7 @@
     "start": "node src/index.js",
     "escritorio": "node src/escritorio.js",
     "empaquetar": "node scripts/empaquetar.mjs",
+    "demo": "node scripts/grabar-demo.mjs",
     "test": "node --test \"test/**/*.test.js\"",
     "verificar": "node scripts/verificar.mjs"
   },

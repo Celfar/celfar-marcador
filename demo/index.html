@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coffee Club</title>
+<!-- Sample page for the Marcador demo. It has three problems on purpose: a small heading, a vague button label and the most popular plan in last place. -->
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #1f2328; background: #fbfaf7; }
+  header { display: flex; align-items: center; justify-content: space-between; width: 660px; padding: 18px 0 16px; margin-left: 36px; border-bottom: 1px solid #e6e2d8; }
+  header b { font-size: 18px; letter-spacing: -.01em; }
+  header nav a { margin-left: 18px; color: #57606a; text-decoration: none; font-size: 14px; }
+  main { width: 660px; margin-left: 36px; padding: 30px 0 60px; }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.15; letter-spacing: -.02em; }
+  .bajada { margin: 0 0 18px; font-size: 16px; line-height: 1.5; color: #57606a; }
+  .cta { background: #1f6f43; color: #fff; border: 0; border-radius: 8px; padding: 11px 20px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .planes { display: flex; gap: 14px; margin-top: 34px; }
+  .plan { position: relative; flex: 1; background: #fff; border: 1px solid #e6e2d8; border-radius: 12px; padding: 18px 16px 16px; }
+  .plan h3 { margin: 0 0 6px; font-size: 16px; }
+  .plan .precio { margin: 0 0 4px; font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  .plan .precio small { font-size: 13px; font-weight: 500; color: #57606a; }
+  .plan p { margin: 0; font-size: 14px; color: #57606a; }
+  .plan.popular { border: 2px solid #1f6f43; }
+  .sello { position: absolute; top: -11px; left: 14px; background: #1f6f43; color: #fff; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+</style>
+</head>
+<body>
+<header><b>Coffee Club</b><nav><a href="#plans">Plans</a><a href="#how">How it works</a><a href="#signin">Sign in</a></nav></header>
+<main>
+  <h1>Fresh beans at your door</h1>
+  <p class="bajada">Roasted on Monday, delivered by Friday. Pause or cancel anytime.</p>
+  <button class="cta" type="button">Submit</button>
+  <section class="planes" id="plans" aria-label="Plans">
+    <article class="plan"><h3>Starter</h3><p class="precio">$12 <small>/ month</small></p><p>1 bag a month</p></article>
+    <article class="plan"><h3>Office</h3><p class="precio">$45 <small>/ month</small></p><p>5 bags a month</p></article>
+    <article class="plan popular"><span class="sello">Most popular</span><h3>Home</h3><p class="precio">$22 <small>/ month</small></p><p>2 bags a month</p></article>
+  </section>
+</main>
+</body>
+</html>
